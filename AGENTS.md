@@ -178,6 +178,13 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 
 - DOMPurify sanitises mail HTML. It renders in a sandboxed iframe (`allow-same-origin`,
   popups) with scripts disabled, a restrictive iframe CSP, and a strict app CSP.
+  Head `<style>` blocks are sanitised as a whole document and copied back into the
+  fragment; otherwise DOMPurify drops them and designed mail loses its layout, including
+  the CSS that hides desktop/mobile image pairs. Remote `<link>` stylesheets and fonts
+  stay blocked by tag filtering and CSP.
+- Conditional comments are expanded before sanitising. Downlevel-revealed content is kept
+  with its markers removed, while downlevel-hidden Outlook-only blocks are dropped. This
+  keeps desktop/mobile image swaps without duplicate fallbacks or Outlook-only markup.
 - Remote images are rewritten to a transparent pixel and blocked by CSP until the user
   selects Show images for that message. 1×1 tracking pixels are removed.
 - Links are forced to target `_blank`; the native shell opens only http, https, and

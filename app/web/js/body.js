@@ -111,13 +111,37 @@ function textToHtml(text) {
     .join("");
 }
 
+function expandConditionalComments(html) {
+  return String(html || "")
+    .replace(
+      /<!--\s*\[if[^\]]*\]\s*>\s*<!--(?:\s*-->|>)([\s\S]*?)<!--\s*<!\[endif\]\s*-->/gi,
+      "$1"
+    )
+    .replace(
+      /<!--\s*\[if[^\]]*\]\s*>(?!\s*<!--)[\s\S]*?<!\[endif\]\s*-->/gi,
+      ""
+    );
+}
+
 function purify(html) {
-  if (window.DOMPurify) {
-    return window.DOMPurify.sanitize(html, PURIFY_CONFIG);
+  if (!window.DOMPurify) {
+    return `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(
+      expandConditionalComments(html).replace(/<[^>]+>/g, " ")
+    )}</pre>`;
   }
-  return `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(
-    html.replace(/<[^>]+>/g, " ")
-  )}</pre>`;
+  const clean = window.DOMPurify.sanitize(expandConditionalComments(html), {
+    ...PURIFY_CONFIG,
+    WHOLE_DOCUMENT: true,
+    RETURN_DOM: true,
+  });
+  // DOMPurify moves style elements to the document head when it parses a
+  // fragment as a whole document. Reattach them so the email keeps its CSS.
+  const doc = clean.ownerDocument || clean;
+  const headStyles = Array.from(doc.head?.querySelectorAll("style") || [])
+    .map((style) => style.outerHTML)
+    .join("");
+  if (doc.body) return headStyles + doc.body.innerHTML;
+  return headStyles + (clean.outerHTML || "");
 }
 
 function makeDocument(html) {
