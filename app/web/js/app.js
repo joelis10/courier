@@ -360,6 +360,7 @@ function setPanelWidth(kind, width) {
   const value = Math.max(low, Math.min(high, Math.round(width)));
   state.prefs[key] = value;
   $("#app")?.style.setProperty(variable, `${value}px`);
+  autoGrowRecipientFields();
   return value;
 }
 
@@ -1587,6 +1588,7 @@ function updateReaderPane() {
   app.classList.toggle("email-focus", state.focusEmail);
   app.classList.toggle("layout-reading", state.prefs.layout === "reading");
   app.classList.toggle("sidebar-collapsed", Boolean(state.prefs.sidebarCollapsed));
+  autoGrowRecipientFields();
 }
 
 function updateReaderToolbar() {
@@ -2612,6 +2614,7 @@ async function enrichRecipientNames(composer) {
     }
     if (state.composer === composer && input.value === value) {
       input.value = next;
+      autoGrowRecipientField(input);
       captureComposerFields();
       scheduleDraftSave();
     }
@@ -2747,24 +2750,24 @@ function composerHtml(composer) {
               .join("")}</select></div>`
           : ""
       }
-      <div class="composer-row">
+      <div class="composer-row recipient-row">
         <label for="composer-to">To</label>
-        <input id="composer-to" class="composer-to" type="text" autocomplete="off" spellcheck="false" value="${esc(
+        <textarea id="composer-to" class="composer-to" rows="1" autocomplete="off" spellcheck="false">${esc(
           composer.to
-        )}">
+        )}</textarea>
         <button type="button" class="cc-toggle" data-action="composer-cc">Cc/Bcc</button>
       </div>
-      <div class="composer-row" ${ccVisible ? "" : "hidden"}>
+      <div class="composer-row recipient-row" ${ccVisible ? "" : "hidden"}>
         <label for="composer-cc">Cc</label>
-        <input id="composer-cc" class="composer-cc" type="text" autocomplete="off" spellcheck="false" value="${esc(
+        <textarea id="composer-cc" class="composer-cc" rows="1" autocomplete="off" spellcheck="false">${esc(
           composer.cc
-        )}">
+        )}</textarea>
       </div>
-      <div class="composer-row" ${ccVisible ? "" : "hidden"}>
+      <div class="composer-row recipient-row" ${ccVisible ? "" : "hidden"}>
         <label for="composer-bcc">Bcc</label>
-        <input id="composer-bcc" class="composer-bcc" type="text" autocomplete="off" spellcheck="false" value="${esc(
+        <textarea id="composer-bcc" class="composer-bcc" rows="1" autocomplete="off" spellcheck="false">${esc(
           composer.bcc
-        )}">
+        )}</textarea>
       </div>
       ${
         subjectVisible
@@ -3184,6 +3187,36 @@ function captureComposerFields() {
   if (editor) state.composer.html = editor.innerHTML;
   const accountSelect = $(".composer-account", form);
   if (accountSelect) state.composer.accountId = accountSelect.value;
+}
+
+function autoGrowRecipientField(field) {
+  if (!field || field.tagName !== "TEXTAREA") return;
+  const maxHeight = 140;
+  field.style.height = "auto";
+  const height = Math.min(maxHeight, Math.max(29, field.scrollHeight));
+  field.style.height = `${height}px`;
+  field.style.overflowY =
+    field.scrollHeight > maxHeight ? "auto" : "hidden";
+}
+
+function autoGrowRecipientFields() {
+  const host = $("#composer");
+  if (!host) return;
+  for (const field of host.querySelectorAll(RECIPIENT_SELECTOR)) {
+    autoGrowRecipientField(field);
+  }
+}
+
+function normalizeRecipientNewlines(field) {
+  if (!field || !/[\r\n]/.test(field.value)) return;
+  const caret =
+    field.selectionStart == null ? field.value.length : field.selectionStart;
+  const before = field.value
+    .slice(0, caret)
+    .replace(/[ \t]*[\r\n]+[ \t]*/g, ", ");
+  field.value = field.value.replace(/[ \t]*[\r\n]+[ \t]*/g, ", ");
+  const position = Math.min(before.length, field.value.length);
+  field.setSelectionRange(position, position);
 }
 
 function openComposer(kind, options = {}) {
@@ -4568,6 +4601,7 @@ function selectContact(contact) {
   input.setSelectionRange(position, position);
   closeContactMenu();
   input.focus();
+  autoGrowRecipientField(input);
   captureComposerFields();
   scheduleDraftSave();
 }
@@ -9278,6 +9312,7 @@ function toggleCcBcc() {
   for (const row of $$(".composer-row", form)) {
     if ($(".composer-cc", row) || $(".composer-bcc", row)) row.hidden = !row.hidden;
   }
+  autoGrowRecipientFields();
 }
 
 async function applyFormat(command) {
@@ -10569,6 +10604,7 @@ function bindEvents() {
     true
   );
   window.addEventListener("resize", () => {
+    autoGrowRecipientFields();
     if (state.composer && state.composer.selectedImage) {
       positionComposerImageTools();
     }
@@ -10652,6 +10688,7 @@ function bindEvents() {
       }
       const end = input.value.length;
       input.setSelectionRange(end, end);
+      autoGrowRecipientField(input);
       return;
     }
     if (
@@ -10746,6 +10783,8 @@ function bindEvents() {
     }
   });
   composer.addEventListener("input", (event) => {
+    const input = event.target.closest?.(RECIPIENT_SELECTOR);
+    if (input) normalizeRecipientNewlines(input);
     captureComposerFields();
     scheduleDraftSave();
     scheduleComposerSize(state.composer);
@@ -10759,8 +10798,10 @@ function bindEvents() {
     if (state.composer && state.composer.selectedImage) {
       positionComposerImageTools();
     }
-    const input = event.target.closest?.(RECIPIENT_SELECTOR);
-    if (input) queueContactSuggestions(input);
+    if (input) {
+      autoGrowRecipientField(input);
+      queueContactSuggestions(input);
+    }
   });
   composer.addEventListener("focusin", (event) => {
     const input = event.target.closest?.(RECIPIENT_SELECTOR);

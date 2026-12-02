@@ -448,6 +448,10 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   While the recipient suggestion list is open, Up/Down move the selection, Enter accepts
   it, Escape closes it, and Tab moves to the next field without selecting. Suggestions
   never open on focus alone; they require an input event.
+- The To/Cc/Bcc fields are auto-growing textareas, not single-line inputs. Long recipient
+  lists wrap; each field stops at 140px and scrolls internally. Pasted line breaks become
+  `, ` separators before the draft is captured, and the fields regrow after composer,
+  panel, layout, and window width changes.
 - `GET /api/contacts` merges names from `threads.participants`, thread sender fields, and
   message From headers. Local-part fallbacks such as `ana` for `ana@example.com` are
   ignored; the best candidate prefers multi-word names, then length, then recency. Ranking
