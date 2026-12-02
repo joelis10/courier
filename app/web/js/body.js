@@ -737,10 +737,99 @@ function emailDocument(fragment, allowImages, theme = EMAIL_THEMES.paper) {
 <body>${fragment}</body></html>`;
 }
 
+function normalizeImageDimensions(doc) {
+  for (const image of doc.querySelectorAll("img[height]")) {
+    if (image.hasAttribute("width") || image.dataset.courierSizeFixed) {
+      continue;
+    }
+    if (image.style.width || image.style.height) continue;
+    const height = parseInt(image.getAttribute("height") || "0", 10);
+    if (!height || height <= 2) continue;
+    image.style.setProperty("height", `${height}px`, "important");
+    image.style.setProperty("width", "auto", "important");
+    image.dataset.courierSizeFixed = "1";
+  }
+}
+
+function maxFixedWidth(doc) {
+  let max = 0;
+  for (const element of doc.querySelectorAll("table, div, td")) {
+    const width = (element.getAttribute("width") || "").trim();
+    if (width && !/%|auto/i.test(width)) {
+      const value = parseInt(width, 10);
+      if (value > max) max = value;
+    }
+    const style = element.getAttribute("style") || "";
+    const match = style.match(
+      /(?:^|;)\s*(?:min-)?width\s*:\s*(\d+)px/i
+    );
+    if (match) {
+      const value = Number(match[1]);
+      if (value > max) max = value;
+    }
+  }
+  return max;
+}
+
+function applyEmailScale(doc, scale, designWidth) {
+  const body = doc.body;
+  if (body.dataset.courierScaled !== "1") {
+    body.dataset.courierOrigWidth = body.style.width || "";
+    body.dataset.courierOrigTransform = body.style.transform || "";
+    body.dataset.courierOrigTransformOrigin =
+      body.style.transformOrigin || "";
+    body.dataset.courierOrigOverflowX = body.style.overflowX || "";
+  }
+  body.style.width = `${designWidth}px`;
+  body.style.transform = `scale(${scale})`;
+  body.style.transformOrigin = "top left";
+  body.style.overflowX = "hidden";
+  body.dataset.courierScaled = "1";
+}
+
+function clearEmailScale(doc) {
+  const body = doc.body;
+  if (body.dataset.courierScaled !== "1") return;
+  if (body.dataset.courierOrigWidth) {
+    body.style.width = body.dataset.courierOrigWidth;
+  } else {
+    body.style.removeProperty("width");
+  }
+  if (body.dataset.courierOrigTransform) {
+    body.style.transform = body.dataset.courierOrigTransform;
+  } else {
+    body.style.removeProperty("transform");
+  }
+  if (body.dataset.courierOrigTransformOrigin) {
+    body.style.transformOrigin = body.dataset.courierOrigTransformOrigin;
+  } else {
+    body.style.removeProperty("transform-origin");
+  }
+  if (body.dataset.courierOrigOverflowX) {
+    body.style.overflowX = body.dataset.courierOrigOverflowX;
+  } else {
+    body.style.removeProperty("overflow-x");
+  }
+  delete body.dataset.courierScaled;
+  delete body.dataset.courierOrigWidth;
+  delete body.dataset.courierOrigTransform;
+  delete body.dataset.courierOrigTransformOrigin;
+  delete body.dataset.courierOrigOverflowX;
+}
+
 function fitWideEmail(doc) {
   try {
+    normalizeImageDimensions(doc);
     const max = doc.documentElement.clientWidth || doc.body.clientWidth || 0;
     if (!max) return;
+    const designWidth = maxFixedWidth(doc);
+    const scale = designWidth > max + 1 ? max / designWidth : 1;
+    if (scale < 0.999) {
+      applyEmailScale(doc, scale, designWidth);
+      scheduleFitMeasure(doc);
+      return;
+    }
+    clearEmailScale(doc);
     for (const element of doc.querySelectorAll("[width]")) {
       if (element.tagName === "IMG") continue;
       const width = parseInt(element.getAttribute("width") || "0", 10);
@@ -763,8 +852,20 @@ function fitWideEmail(doc) {
         element.style.setProperty("max-width", "100%", "important");
       }
     }
+    scheduleFitMeasure(doc);
   } catch (error) {
     /* Ignore layout probing failures. */
+  }
+}
+
+function scheduleFitMeasure(doc) {
+  try {
+    const view = doc.defaultView;
+    const frame = view ? view.frameElement : null;
+    if (!view || !frame) return;
+    view.requestAnimationFrame(() => measureFrame(frame));
+  } catch (error) {
+    /* Ignore detached frames. */
   }
 }
 
@@ -772,13 +873,21 @@ function measureFrame(frame) {
   try {
     const doc = frame.contentDocument;
     if (!doc || !doc.body) return;
-    const height = Math.max(
-      doc.body.scrollHeight,
-      doc.body.offsetHeight,
-      doc.documentElement ? doc.documentElement.scrollHeight : 0,
-      22
-    );
-    frame.style.height = `${height + 1}px`;
+    let height;
+    if (doc.body.dataset.courierScaled === "1") {
+      height = Math.max(
+        doc.body.getBoundingClientRect().height,
+        22
+      );
+    } else {
+      height = Math.max(
+        doc.body.scrollHeight,
+        doc.body.offsetHeight,
+        doc.documentElement ? doc.documentElement.scrollHeight : 0,
+        22
+      );
+    }
+    frame.style.height = `${Math.ceil(height) + 1}px`;
   } catch (error) {
     /* The frame may have been detached. */
   }

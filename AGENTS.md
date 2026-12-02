@@ -597,12 +597,18 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   of Archive, but a thread with a sent reply (`SENT` and more than one message) appears once
   Inbox is removed. This keeps manually archived replies visible without duplicating the
   Sent folder.
-- `fitWideEmail()` runs after each email frame load and after images load. It clamps tables
-  and fixed inline widths, including `min-width`, to the frame width. This handles desktop
-  marketing tables that sit between their mobile breakpoint and design width. It never
-  rewrites image widths; images keep `max-width:100% !important; height:auto !important`,
-  so inline width/height pairs scale proportionally as the pane narrows and return to their
-  designed size when it widens.
+- `fitWideEmail()` runs after each email frame load and after images load. It first fixes
+  images that declare only a `height` and no inline width or height, so small logos and
+  icons are not expanded to their intrinsic size. It then looks for a fixed design width in
+  table, cell, or div width attributes/styles. If the design is wider than the frame, the
+  body is laid out at the design width and scaled with `transform: scale(...)`; the scaled
+  body rectangle is used for frame height. This preserves fixed-width layouts and prevents
+  nested card columns from being clipped. Use `transform`, not CSS `zoom`: WebKitGTK does
+  not apply `zoom` to layout. If the design fits, it falls back to clamping tables and fixed
+  inline widths, including `min-width`, to the frame width. It never rewrites image widths
+  otherwise; images keep `max-width:100% !important; height:auto !important`, so inline
+  width/height pairs scale proportionally as the pane narrows and return to their designed
+  size when it widens.
 - Summary overflow only traps wheel scrolling when the summary body actually overflows;
   short summaries let the thread scroll normally.
 - Inline images from a message open in a full-screen viewer. Multiple images from that
