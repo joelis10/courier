@@ -602,6 +602,44 @@ class StoreTests(unittest.TestCase):
                 "sender_email": "support@example.com",
             }
         )
+        self.store.upsert_thread(
+            {
+                "account_id": "a1",
+                "id": "sent-only",
+                "subject": "Sent note",
+                "snippet": "Outgoing",
+                "last_date": 4900,
+                "message_count": 1,
+                "labels": ["SENT"],
+                "unread": False,
+                "starred": False,
+                "has_attachment": False,
+                "participants": [
+                    {"name": "Ana Ruiz", "email": "ana@example.com"}
+                ],
+                "sender_name": "Ana Ruiz",
+                "sender_email": "ana@example.com",
+            }
+        )
+        self.store.upsert_thread(
+            {
+                "account_id": "a1",
+                "id": "archived-reply",
+                "subject": "Archived thread",
+                "snippet": "Reply",
+                "last_date": 4600,
+                "message_count": 2,
+                "labels": ["SENT"],
+                "unread": False,
+                "starred": False,
+                "has_attachment": False,
+                "participants": [
+                    {"name": "Ana Ruiz", "email": "ana@example.com"}
+                ],
+                "sender_name": "Ana Ruiz",
+                "sender_email": "ana@example.com",
+            }
+        )
         view = self.store.save_view(
             "a1",
             "Weekly work",
@@ -650,6 +688,40 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn("work", ids)
         self.assertIn("draft-reply", ids)
         self.assertNotIn("draft-only", ids)
+        focused = self.store.save_view(
+            "a1",
+            "Focused",
+            {
+                "include_labels": [],
+                "exclude_labels": ["Label_support"],
+                "include_senders": [],
+                "exclude_senders": [],
+                "include_subject": "",
+                "exclude_subject": "",
+            },
+        )
+        threads, _ = self.store.list_threads_for_view(focused)
+        ids = [thread["id"] for thread in threads]
+        self.assertNotIn("sent-only", ids)
+        self.assertIn("archived-reply", ids)
+        self.assertEqual(ids[:3], ["work", "draft-reply", "archived-reply"])
+        with_sent = self.store.save_view(
+            "a1",
+            "With sent",
+            {
+                "include_labels": [],
+                "exclude_labels": ["Label_support"],
+                "include_senders": [],
+                "exclude_senders": [],
+                "include_subject": "",
+                "exclude_subject": "",
+                "include_sent": True,
+            },
+        )
+        threads, _ = self.store.list_threads_for_view(with_sent)
+        self.assertIn("sent-only", [thread["id"] for thread in threads])
+        self.store.delete_view(focused["id"])
+        self.store.delete_view(with_sent["id"])
         self.assertEqual(len(self.store.views(account_id="a1")), 3)
         self.assertIn(
             "draft-reply",

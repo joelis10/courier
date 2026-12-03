@@ -6260,6 +6260,15 @@ function openViewEditor(accountId, view = null) {
           )}</div>
         </section>
       </div>
+      <div class="view-option">
+        <label class="view-check" for="view-include-sent">
+          <input id="view-include-sent" type="checkbox" ${
+            filters.include_sent ? "checked" : ""
+          }>
+          <span>Include sent mail</span>
+        </label>
+        <p class="view-hint">Shows threads you sent before a reply arrives.</p>
+      </div>
       <div class="view-field">
         <label for="view-include-senders">Include senders</label>
         <input id="view-include-senders" class="view-input" type="text" autocomplete="off" spellcheck="false" value="${esc(
@@ -6361,6 +6370,7 @@ async function saveViewEditor() {
     ),
     include_subject: ($("#view-include-subject")?.value || "").trim(),
     exclude_subject: ($("#view-exclude-subject")?.value || "").trim(),
+    include_sent: Boolean($("#view-include-sent")?.checked),
   };
   for (const key of ["include_subject", "exclude_subject"]) {
     if (!filters[key]) continue;
@@ -7274,17 +7284,12 @@ function schedulePoll(delay = 5000) {
   }, delay);
 }
 
-function withPinnedUnreadThread(threads) {
-  if (!state.unreadOnly || !state.selectedKey) return threads;
-  if (state.searchMode || state.query) return threads;
-  if (threads.some((thread) => thread.key === state.selectedKey)) {
-    return threads;
-  }
+function withPinnedUnreadThread(threads, pinKey) {
+  if (!pinKey || state.searchMode || state.query) return threads;
+  if (threads.some((thread) => thread.key === pinKey)) return threads;
   const selected = state.selected && state.selected.thread;
   if (!selected) return threads;
-  if (
-    threadKey(selected.account_id, selected.id) !== state.selectedKey
-  ) {
+  if (threadKey(selected.account_id, selected.id) !== pinKey) {
     return threads;
   }
   return [...threads, selected].sort(
@@ -7292,8 +7297,51 @@ function withPinnedUnreadThread(threads) {
   );
 }
 
+function threadInFolder(thread, folder) {
+  const labels = new Set(thread.labels || []);
+  if (folder === "archive") {
+    if (
+      labels.has("INBOX") ||
+      labels.has("SPAM") ||
+      labels.has("TRASH") ||
+      labels.has("DRAFT")
+    ) {
+      return false;
+    }
+    return !labels.has("SENT") || Number(thread.message_count || 0) > 1;
+  }
+  const label = {
+    inbox: "INBOX",
+    starred: "STARRED",
+    sent: "SENT",
+    drafts: "DRAFT",
+    spam: "SPAM",
+    trash: "TRASH",
+  }[folder];
+  return Boolean(label && labels.has(label));
+}
+
+function pinnedUnreadKey() {
+  if (!state.unreadOnly || !state.selectedKey) return "";
+  if (state.searchMode || state.query) return "";
+  const selected = state.selected && state.selected.thread;
+  if (!selected) return "";
+  const key = threadKey(selected.account_id, selected.id);
+  if (key !== state.selectedKey) return "";
+  if (state.accountFilter && selected.account_id !== state.accountFilter) {
+    return "";
+  }
+  if (state.viewId || state.labelName) {
+    // View and label membership is evaluated server-side. Only re-pin a
+    // thread that was already in this list.
+    return state.threads.some((thread) => thread.key === key) ? key : "";
+  }
+  return threadInFolder(selected, state.folder) ? key : "";
+}
+
 async function loadThreads(options = {}) {
   const seq = ++state.listSeq;
+  const pinKey = pinnedUnreadKey();
   state.listLoading = true;
   if (!options.quiet) renderList();
   try {
@@ -7313,7 +7361,10 @@ async function loadThreads(options = {}) {
     params.set("limit", String(state.listLimit));
     const data = await api(`/api/threads?${params.toString()}`);
     if (seq !== state.listSeq) return;
-    state.threads = withPinnedUnreadThread(data.threads || []);
+    state.threads = withPinnedUnreadThread(
+      data.threads || [],
+      state.unreadOnly && pinKey === state.selectedKey ? pinKey : ""
+    );
     state.localHasMore = Boolean(data.has_more);
     state.viewTotal =
       state.viewId && data.view_total != null

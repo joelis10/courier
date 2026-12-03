@@ -257,10 +257,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   and updates cached message labels so the unread-summary option stays truthful. Inputs and
   editable fields keep the native edit menu.
 - The unread-only list keeps the open thread visible and selected after it is marked read.
-  `withPinnedUnreadThread` re-inserts the selected summary after each unread fetch, and
-  `renderList` hides read threads again as soon as `selectedKey` clears. Leaving the reader
-  removes the row immediately and reloads the unread list; opening another thread drops the
-  previous one. Do not reload an unread list without preserving the selected thread.
+  `withPinnedUnreadThread` re-inserts the selected summary after each unread fetch, but only
+  when it was already in the current list. A newly sent SENT-only thread opened after sending
+  must not be pinned into Inbox. `renderList` hides read threads again as soon as
+  `selectedKey` clears. Leaving the reader removes the row immediately and reloads the
+  unread list; opening another thread drops the previous one. Do not reload an unread list
+  without preserving the selected thread.
 - AI summaries are gated by `aiEnabled` plus a configured endpoint, and are off by default.
   While either is missing, hide the toolbar **Summary** button, thread-list context summary
   items, reader overflow summary item, the five-message offer, and cached summary
@@ -345,13 +347,15 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   adopted by the normal inline-image path on draft save or send.
 - Custom views live in the `views` table and are scoped to one account. The filter shape
   is `include_labels`, `exclude_labels`, `include_senders`, `exclude_senders`,
-  `include_subject`, and `exclude_subject`. Include labels and senders are ANDed; excludes
-  win. Spam and trash stay hidden unless explicitly included. Draft-only threads are
-  hidden, but a reply draft that also carries `INBOX`, `SENT`, or `STARRED` must remain
-  visible in views; do not hide every thread with a `DRAFT` label. `GET /api/threads`
-  with `view=<id>` returns `view_total`; view lists are local and never page through
-  Gmail. Views render above labels under the account with an eye icon. Right-click an
-  account for **Create custom view**; right-click a view to edit or delete.
+  `include_subject`, `exclude_subject`, and `include_sent`. Include labels and senders are
+  ANDed; excludes win. Spam and trash stay hidden unless explicitly included. Draft-only
+  threads are hidden, but a reply draft that also carries `INBOX`, `SENT`, or `STARRED`
+  must remain visible in views; do not hide every thread with a `DRAFT` label. A
+  single-message sent-only thread stays out of views unless **Include sent mail** is on or
+  the view explicitly includes `SENT`; threads with a reply remain visible.
+  `GET /api/threads` with `view=<id>` returns `view_total`; view lists are local and never
+  page through Gmail. Views render above labels under the account with an eye icon.
+  Right-click an account for **Create custom view**; right-click a view to edit or delete.
 - `accounts.default_view_id` selects the view opened when an account is chosen, including
   `window.courierOpenAccount`. Deleting a view clears that reference. The account editor
   exposes it as a select with Inbox as the fallback. Custom views are Courier-local

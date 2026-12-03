@@ -4215,6 +4215,23 @@ code {
   flex: none;
 }
 
+.view-option {
+  margin-top: 12px;
+}
+
+.view-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.view-check input {
+  margin: 0;
+  flex: none;
+}
+
 .view-hint {
   margin: 4px 0 0;
   color: var(--faint);

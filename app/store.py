@@ -680,6 +680,7 @@ class Store:
             for value in filters.get("exclude_labels") or []
             if str(value)
         }
+        include_sent = filters.get("include_sent") is True
         include_senders = [
             str(value).strip().lower()
             for value in filters.get("include_senders") or []
@@ -721,6 +722,17 @@ class Store:
                 "DRAFT" in labels
                 and "DRAFT" not in include_labels
                 and not (labels & {"INBOX", "SENT", "STARRED"})
+            ):
+                continue
+            # Custom views are filtered inboxes, not a replacement for Sent.
+            # Keep a thread visible when it carries a reply, but hide a single
+            # message the account sent unless the view opts in.
+            if (
+                "SENT" in labels
+                and "INBOX" not in labels
+                and "SENT" not in include_labels
+                and not include_sent
+                and int(thread.get("message_count") or 0) <= 1
             ):
                 continue
             if include_labels and not include_labels.issubset(labels):

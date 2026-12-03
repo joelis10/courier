@@ -1531,6 +1531,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             "exclude_senders": string_list("exclude_senders", 20),
             "include_subject": regex_value("include_subject"),
             "exclude_subject": regex_value("exclude_subject"),
+            "include_sent": incoming.get("include_sent") is True,
         }
         view = self.app.store.save_view(
             account_id, name, filters, view_id=view_id
