@@ -741,7 +741,10 @@ Located in `app/web/js/body.js`.
   body text is not mistaken for a header. Plain forwarded messages use the selected content
   theme; designed ones use Fog. Each message keeps its own signature fold. Regular reply
   quotes remain a single fold. The forwarded list has no wrapper background or padding;
-  only the gap between message containers.
+  only the gap between message containers. `stripForwardedQuoteBorders` removes the
+  blockquote left border, left padding, left margin, and muted quote colour from forwarded
+  message frames so Gmail/Outlook chain-depth bars do not stack. It runs at render time
+  only; forwarded debug payloads keep the original HTML.
 - The forwarded thread has an **Order** select: Latest first (default) or Latest last,
   stored as `forwardedOrder` in UI prefs and applied to future threads. The list is reversed
   in place so open folds survive. Clicking a message header collapses that message.
@@ -810,7 +813,8 @@ short-summary scroll pass-through, draggable summary popovers with click-away, a
 collapse on switch, hidden single-account badges, resizable panes, email content themes,
 wide-table fitting, theme persistence across reload, forwarded-message containers with
 per-message headers, themes, signature folds, order switching, header collapse,
-forwarded-message debug copy, and the lightbox carousel/zoom. Verified natively: both
+forwarded quote-border stripping, forwarded-message debug copy, and the lightbox
+carousel/zoom. Verified natively: both
 accounts merged, sidebar, thread opening, 6-message summary offer, context menu replacing
 WebKit's page menu, single-message summary streaming, inline images, signature folding,
 and no console errors except Chrome's password-field advisory. Native image clicks used

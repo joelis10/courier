@@ -1456,6 +1456,17 @@ function forwardedHeader(header = {}) {
   return head;
 }
 
+function stripForwardedQuoteBorders(html) {
+  const doc = makeDocument(html);
+  for (const blockquote of doc.body.querySelectorAll("blockquote")) {
+    blockquote.style.setProperty("border-left", "0", "important");
+    blockquote.style.setProperty("padding-left", "0", "important");
+    blockquote.style.setProperty("margin-left", "0", "important");
+    blockquote.style.setProperty("color", "inherit", "important");
+  }
+  return doc.body.innerHTML;
+}
+
 function renderForwardedMessages(container, quoteHtml, options) {
   const messages = parseForwardedChain(quoteHtml);
   if (!messages.length) return;
@@ -1500,7 +1511,8 @@ function renderForwardedMessages(container, quoteHtml, options) {
   thread.appendChild(list);
 
   for (const item of ordered) {
-    const analysis = analyzeEmail(item.html, {
+    const messageHtml = stripForwardedQuoteBorders(item.html);
+    const analysis = analyzeEmail(messageHtml, {
       allowImages: options.allowImages,
       hideSignatures: options.hideSignatures,
       hideQuotes: true,
