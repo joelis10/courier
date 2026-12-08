@@ -113,6 +113,7 @@ const DEFAULT_PREFS = {
   sidebarCollapsed: false,
   trayHeight: null,
   contentWidth: "wide",
+  forwardedOrder: "latest-first",
   badgePosition: "before-subject",
   labelPosition: "after-subject",
   sidebarWidth: null,
@@ -238,6 +239,7 @@ const state = {
   menuOpen: false,
   contextPoint: null,
   contextSummary: null,
+  forwardedMessageDebug: null,
   summaryOffersDismissed: new Set(),
   lightbox: null,
   modalOpen: false,
@@ -1477,6 +1479,15 @@ function mountThreadContent(thread, messages, account, options = {}) {
       hideQuotes: state.prefs.hideQuotes,
       blockImages: state.prefs.blockImages,
       contentTheme: state.prefs.emailTheme,
+      forwardedOrder: state.prefs.forwardedOrder,
+      onForwardedOrderChange: (order) => {
+        if (!["latest-first", "latest-last"].includes(order)) return;
+        if (state.prefs.forwardedOrder === order) return;
+        state.prefs.forwardedOrder = order;
+        savePrefs();
+      },
+      onForwardedMessageContext: (data, x, y) =>
+        openForwardedMessageContextMenu(data, x, y),
       onImageClick: (images, index) => openLightbox(images, index),
       onSettled: settleTick ? () => settleTick() : undefined,
       onEmailContext: (emails, x, y) =>
@@ -8132,6 +8143,53 @@ function openMessageContextMenu(messageId, x, y) {
   ]);
 }
 
+function openForwardedMessageContextMenu(data, x, y) {
+  if (!data) return;
+  state.forwardedMessageDebug = data;
+  openMenuAt(x, y, [
+    {
+      label: "Copy email debug content",
+      action: "forwarded-message-debug-copy",
+      icon: "copy",
+    },
+  ]);
+}
+
+async function copyForwardedMessageDebug() {
+  const data = state.forwardedMessageDebug;
+  const thread = currentThread();
+  if (!data || !thread) return;
+  const payload = debugPayload(
+    thread,
+    [
+      {
+        id: "",
+        thread_id: thread.id,
+        subject: data.header?.subject || "",
+        from_name: data.header?.fromName || "",
+        from_email: data.header?.fromEmail || "",
+        to: [],
+        cc: [],
+        bcc: [],
+        date: 0,
+        labels: [],
+        snippet: "",
+        message_id: "",
+        body_text: data.text || "",
+        body_html: data.html || "",
+        attachments: [],
+      },
+    ],
+    "forwarded-message"
+  );
+  payload.forwarded_header = data.header || {};
+  const copied = await copyText(JSON.stringify(payload, null, 2));
+  toast(
+    copied ? "Copied email debug data" : "Could not copy debug data",
+    !copied
+  );
+}
+
 function threadMenu(anchor) {
   const thread = currentThread();
   if (!thread) return;
@@ -9659,6 +9717,9 @@ async function handleAction(element, event) {
       if (message) await copyMessageDebug(message);
       return;
     }
+    case "forwarded-message-debug-copy":
+      await copyForwardedMessageDebug();
+      return;
     case "thread-spam":
       await actOnThread("spam");
       return;

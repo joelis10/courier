@@ -60,6 +60,7 @@ UI_PREF_DEFAULTS = {
     "sidebarCollapsed": False,
     "trayHeight": None,
     "contentWidth": "wide",
+    "forwardedOrder": "latest-first",
     "badgePosition": "before-subject",
     "labelPosition": "after-subject",
     "sidebarWidth": None,
@@ -127,6 +128,8 @@ def _clean_ui_prefs(value: Any) -> dict[str, Any]:
         prefs["composerMode"] = value["composerMode"]
     if value.get("contentWidth") in ("standard", "wide", "full"):
         prefs["contentWidth"] = value["contentWidth"]
+    if value.get("forwardedOrder") in ("latest-first", "latest-last"):
+        prefs["forwardedOrder"] = value["forwardedOrder"]
     if value.get("badgePosition") in (
         "before-sender",
         "after-sender",

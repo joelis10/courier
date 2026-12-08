@@ -1410,10 +1410,15 @@ function createFold(options) {
 }
 
 function forwardedHeader(header = {}) {
-  const head = document.createElement("div");
+  const head = document.createElement("button");
+  head.type = "button";
   head.className = "forwarded-head";
+  head.setAttribute("aria-expanded", "true");
   const line = document.createElement("div");
   line.className = "forwarded-head-line";
+  const chevron = document.createElement("span");
+  chevron.className = "forwarded-chevron";
+  chevron.innerHTML = icon("chevronRight", 14);
   const from = document.createElement("span");
   from.className = "forwarded-from";
   from.textContent =
@@ -1426,7 +1431,7 @@ function forwardedHeader(header = {}) {
   const date = document.createElement("span");
   date.className = "forwarded-date";
   date.textContent = header.date || "";
-  line.append(from, date);
+  line.append(chevron, from, date);
   head.appendChild(line);
 
   if (header.subject) {
@@ -1454,10 +1459,47 @@ function forwardedHeader(header = {}) {
 function renderForwardedMessages(container, quoteHtml, options) {
   const messages = parseForwardedChain(quoteHtml);
   if (!messages.length) return;
+  const order =
+    options.forwardedOrder === "latest-last"
+      ? "latest-last"
+      : "latest-first";
+  const ordered =
+    order === "latest-last" ? [...messages].reverse() : messages;
+
   const thread = document.createElement("div");
   thread.className = "forwarded-thread";
+  const toolbar = document.createElement("div");
+  toolbar.className = "forwarded-toolbar";
+  const orderWrap = document.createElement("label");
+  orderWrap.className = "forwarded-order";
+  const orderLabel = document.createElement("span");
+  orderLabel.className = "forwarded-order-label";
+  orderLabel.textContent = "Order";
+  const orderSelect = document.createElement("select");
+  orderSelect.className = "forwarded-order-select";
+  orderSelect.setAttribute("aria-label", "Forwarded message order");
+  orderSelect.innerHTML =
+    '<option value="latest-first">Latest first</option>' +
+    '<option value="latest-last">Latest last</option>';
+  orderSelect.value = order;
+  const list = document.createElement("div");
+  list.className = "forwarded-list";
+  orderSelect.addEventListener("change", () => {
+    const next =
+      orderSelect.value === "latest-last"
+        ? "latest-last"
+        : "latest-first";
+    list.append(...Array.from(list.children).reverse());
+    if (options.onForwardedOrderChange) {
+      options.onForwardedOrderChange(next);
+    }
+  });
+  orderWrap.append(orderLabel, orderSelect);
+  toolbar.appendChild(orderWrap);
+  if (ordered.length > 1) thread.appendChild(toolbar);
+  thread.appendChild(list);
 
-  for (const item of messages) {
+  for (const item of ordered) {
     const analysis = analyzeEmail(item.html, {
       allowImages: options.allowImages,
       hideSignatures: options.hideSignatures,
@@ -1475,7 +1517,27 @@ function renderForwardedMessages(container, quoteHtml, options) {
     const message = document.createElement("div");
     message.className = "forwarded-message";
     applyPaperTheme(message, themeName);
-    message.appendChild(forwardedHeader(item.header));
+    const head = forwardedHeader(item.header);
+    head.addEventListener("click", () => {
+      const collapsed = message.classList.toggle("collapsed");
+      head.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    });
+    if (options.onForwardedMessageContext) {
+      head.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        options.onForwardedMessageContext(
+          {
+            header: item.header,
+            html: item.html,
+            text: visibleText(makeDocument(item.html).body),
+          },
+          event.clientX,
+          event.clientY
+        );
+      });
+    }
+    message.appendChild(head);
 
     const body = document.createElement("div");
     body.className = "message-body forwarded-body";
@@ -1582,10 +1644,10 @@ function renderForwardedMessages(container, quoteHtml, options) {
     }
 
     message.appendChild(body);
-    thread.appendChild(message);
+    list.appendChild(message);
   }
 
-  if (thread.children.length) container.appendChild(thread);
+  if (list.children.length) container.appendChild(thread);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1908,6 +1970,10 @@ export function renderEmailBody(container, message, options = {}) {
                 allowImages,
                 selectedTheme,
                 hideSignatures,
+                forwardedOrder: options.forwardedOrder,
+                onForwardedOrderChange: options.onForwardedOrderChange,
+                onForwardedMessageContext:
+                  options.onForwardedMessageContext,
                 onImageClick: options.onImageClick || null,
                 onEmailContext: options.onEmailContext || null,
               });

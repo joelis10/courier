@@ -740,7 +740,13 @@ Located in `app/web/js/body.js`.
   blocks, and forwarded-message headers. Header detection requires an empty prefix so
   body text is not mistaken for a header. Plain forwarded messages use the selected content
   theme; designed ones use Fog. Each message keeps its own signature fold. Regular reply
-  quotes remain a single fold.
+  quotes remain a single fold. The forwarded list has no wrapper background or padding;
+  only the gap between message containers.
+- The forwarded thread has an **Order** select: Latest first (default) or Latest last,
+  stored as `forwardedOrder` in UI prefs and applied to future threads. The list is reversed
+  in place so open folds survive. Clicking a message header collapses that message.
+  Right-clicking it copies forwarded-message debug data with `scope: "forwarded-message"`,
+  the parsed header, raw HTML/text, and `inspectEmailForDebug` output.
 - Signature signals: Gmail and other signature containers, RFC `--` separator,
   common closers on the first line of a block (Regards, Thanks, Sincerely, Best,
   cheers, sent-from-phone), then contact density, logos, addresses, social links.
@@ -766,17 +772,17 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 55 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+The 56 tests cover thread metadata extraction, plain-text fallback, inline/attachment
 parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates,
 account metadata, refresh intervals, user-label merging and label paging, folder paging,
 older-page fetching with Gmail page tokens, notification default actions, archived-mail
 filtering, self-sent filtering, outgoing-name and ID-token fallbacks, AI signature/quote
-cleaning, AI and Google-setup preference defaults, AI notification gating, contact name
-resolution, custom view filtering/default clearing, release asset version matching and
-checksum selection, download digest verification, installer command construction, refresh
-error classification, reauthorisation skipping, startup notification aggregation, account
-signature storage, and a full sync plus lazy thread load using a fake Gmail client. UI smoke
-tests
+cleaning, AI, Google-setup, and forwarded-order preference defaults, AI notification
+gating, contact name resolution, custom view filtering/default clearing, release asset
+version matching and checksum selection, download digest verification, installer command
+construction, refresh error classification, reauthorisation skipping, startup notification
+aggregation, account signature storage, and a full sync plus lazy thread load using a fake
+Gmail client. UI smoke tests
 cover custom account names/colours, the four badge and label positions, wide/full reader
 widths, header clicks, entity decoding, summary scope and scroll containment, labels/Show
 more, custom view creation/filtering/default view, draft filtering/no empty reply drafts,
@@ -803,9 +809,9 @@ thread/unread summaries with
 short-summary scroll pass-through, draggable summary popovers with click-away, account
 collapse on switch, hidden single-account badges, resizable panes, email content themes,
 wide-table fitting, theme persistence across reload, forwarded-message containers with
-per-message headers, themes, and signature folds, and the lightbox carousel/zoom.
-Verified natively: both accounts merged, sidebar, thread opening, 6-message summary offer,
-context menu replacing
+per-message headers, themes, signature folds, order switching, header collapse,
+forwarded-message debug copy, and the lightbox carousel/zoom. Verified natively: both
+accounts merged, sidebar, thread opening, 6-message summary offer, context menu replacing
 WebKit's page menu, single-message summary streaming, inline images, signature folding,
 and no console errors except Chrome's password-field advisory. Native image clicks used
 synthetic X events and were not a reliable input test; the image path is covered in

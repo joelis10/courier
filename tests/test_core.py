@@ -1159,6 +1159,21 @@ class UIPrefsTests(unittest.TestCase):
         self.assertTrue(prefs["aiEnabled"])
         self.assertTrue(prefs["googleSetupSeen"])
 
+    def test_forwarded_order_defaults_and_validates(self):
+        self.assertEqual(_clean_ui_prefs({})["forwardedOrder"], "latest-first")
+        self.assertEqual(
+            _clean_ui_prefs({"forwardedOrder": "latest-last"})[
+                "forwardedOrder"
+            ],
+            "latest-last",
+        )
+        self.assertEqual(
+            _clean_ui_prefs({"forwardedOrder": "newest"})[
+                "forwardedOrder"
+            ],
+            "latest-first",
+        )
+
 
 class UpdateTests(unittest.TestCase):
     class FakeDownload:
