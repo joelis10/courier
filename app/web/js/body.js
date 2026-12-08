@@ -456,6 +456,213 @@ function findQuoteBoundary(body) {
   return chosen;
 }
 
+function isForwardQuote(html) {
+  if (!html) return false;
+  const text = visibleText(makeDocument(html).body).trim();
+  return (
+    /^-{2,}\s*(?:forwarded|original) message\s*-{2,}/i.test(text) ||
+    /^begin forwarded message:/i.test(text)
+  );
+}
+
+function unwrapQuoteContainer(body, headerNode = null) {
+  const hinted = Array.from(body.querySelectorAll("[class],[id]")).filter(
+    (element) => QUOTE_HINT.test(classAndId(element))
+  );
+  if (!hinted.length) return;
+  let target = null;
+  if (headerNode) {
+    target = hinted.find((element) => element.contains(headerNode));
+  }
+  if (!target) {
+    target = hinted.find((element) => {
+      let node = element;
+      while (node && node !== body) {
+        const parent = node.parentElement;
+        if (!parent) return false;
+        const siblings = Array.from(parent.children).filter(
+          (sibling) => sibling !== node
+        );
+        if (siblings.length) return false;
+        if (parent === body) return true;
+        node = parent;
+      }
+      return false;
+    });
+  }
+  if (!target || !target.parentNode) return;
+  const parent = target.parentNode;
+  while (target.firstChild) parent.insertBefore(target.firstChild, target);
+  parent.removeChild(target);
+}
+
+function extractBefore(doc, body, boundary) {
+  const range = doc.createRange();
+  range.setStart(body, 0);
+  range.setEndBefore(boundary);
+  const fragment = range.extractContents();
+  const holder = doc.createElement("div");
+  holder.appendChild(fragment);
+  return holder.innerHTML;
+}
+
+function parseHeaderFields(text) {
+  const normalized = String(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const fields = {};
+  const labels = Array.from(
+    normalized.matchAll(/\b(From|Date|Sent|To|Cc|Subject):\s*/gi)
+  );
+  if (labels.length >= 2) {
+    for (let index = 0; index < labels.length; index += 1) {
+      const match = labels[index];
+      const key = match[1].toLowerCase();
+      const start = match.index + match[0].length;
+      const end =
+        index + 1 < labels.length
+          ? labels[index + 1].index
+          : normalized.length;
+      fields[key] = normalized.slice(start, end).trim();
+    }
+  }
+
+  let from = fields.from || "";
+  let date = fields.date || fields.sent || "";
+  let subject = fields.subject || "";
+  let to = fields.to || "";
+  let cc = fields.cc || "";
+  let fromName = "";
+  let fromEmail = "";
+
+  if (from) {
+    const match = from.match(/^(.*?)\s*<([^>]+)>/);
+    if (match) {
+      fromName = match[1].trim().replace(/^["']|["']$/g, "");
+      fromEmail = match[2].trim();
+    } else if (/@/.test(from)) {
+      fromEmail = from.trim();
+    } else {
+      fromName = from.trim();
+    }
+  }
+
+  if (!from) {
+    const on =
+      normalized.match(
+        /^On\s+(.+?),\s*([^,<]+?)\s*<([^>]+)>\s*wrote:/i
+      ) ||
+      normalized.match(
+        /^On\s+(.+?)\s+([^,<]+?)\s*<([^>]+)>\s*wrote:/i
+      );
+    if (on) {
+      date = on[1].trim();
+      fromName = on[2].trim();
+      fromEmail = on[3].trim();
+    } else {
+      const simple = normalized.match(/^On\s+(.+?)\s+wrote:/i);
+      if (simple) date = simple[1].trim();
+    }
+  }
+
+  return { fromName, fromEmail, date, subject, to, cc };
+}
+
+function prefixIsEmpty(body, element) {
+  try {
+    const doc = body.ownerDocument;
+    const range = doc.createRange();
+    range.setStart(body, 0);
+    range.setEndBefore(element);
+    const holder = doc.createElement("div");
+    holder.appendChild(range.cloneContents());
+    return !containsMeaningfulContent(holder);
+  } catch (error) {
+    return false;
+  }
+}
+
+function findMessageHeader(body) {
+  const candidates = [];
+  const attr = body.querySelector(".gmail_attr");
+  if (attr) candidates.push(attr);
+  for (const element of body.querySelectorAll(
+    "p,div,section,article"
+  )) {
+    if (!candidates.includes(element)) candidates.push(element);
+  }
+  for (const element of candidates) {
+    const text = visibleText(element);
+    if (!text || text.length > 1600) continue;
+    const normalized = text.replace(/\s+/g, " ").trim();
+    const isWrote =
+      /^On\s.+\bwrote:/is.test(normalized) && normalized.length < 400;
+    const isForwarded =
+      /^-{2,}\s*(?:forwarded|original) message\s*-{2,}/i.test(normalized);
+    const isFields =
+      /\bFrom:\s*/i.test(normalized) &&
+      /\b(?:Date|Sent):\s*/i.test(normalized) &&
+      /\b(?:To|Subject):\s*/i.test(normalized);
+    if (!(isWrote || isForwarded || isFields)) continue;
+    const data = parseHeaderFields(normalized);
+    const fieldText = [
+      data.fromName,
+      data.fromEmail,
+      data.date,
+      data.subject,
+      data.to,
+      data.cc,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    if (normalized.length > fieldText.length + 240) continue;
+    if (!prefixIsEmpty(body, element)) continue;
+    return { node: element, data };
+  }
+  return null;
+}
+
+function parseForwardedChain(html) {
+  const messages = [];
+  let subjectFallback = "";
+  let remaining = String(html || "");
+  for (let guard = 0; guard < 40 && remaining; guard += 1) {
+    const doc = makeDocument(remaining);
+    const body = doc.body;
+    const header = findMessageHeader(body);
+    unwrapQuoteContainer(body, header ? header.node : null);
+    if (header && header.node.parentNode) header.node.remove();
+    unwrapQuoteContainer(body);
+
+    const boundary = findQuoteBoundary(body);
+    let messageHtml = "";
+    let nextHtml = "";
+    if (boundary) {
+      messageHtml = extractBefore(doc, body, boundary);
+      nextHtml = extractFrom(doc, body, boundary);
+    } else {
+      messageHtml = body.innerHTML;
+    }
+
+    const messageDoc = makeDocument(messageHtml);
+    if (containsMeaningfulContent(messageDoc.body)) {
+      const headerData = header ? header.data : {};
+      if (headerData.subject) {
+        subjectFallback = headerData.subject;
+      } else if (subjectFallback) {
+        headerData.subject = subjectFallback;
+      }
+      messages.push({
+        header: headerData,
+        html: messageHtml,
+      });
+    }
+    if (!nextHtml || nextHtml === remaining) break;
+    remaining = nextHtml;
+  }
+  return messages;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Image handling                                                             */
 /* -------------------------------------------------------------------------- */
@@ -904,12 +1111,7 @@ function measureFrame(frame) {
         22
       );
     } else {
-      height = Math.max(
-        doc.body.scrollHeight,
-        doc.body.offsetHeight,
-        doc.documentElement ? doc.documentElement.scrollHeight : 0,
-        22
-      );
+      height = Math.max(doc.body.scrollHeight, 22);
     }
     frame.style.height = `${Math.ceil(height) + 1}px`;
   } catch (error) {
@@ -1158,6 +1360,234 @@ function createFrame(
   return frame;
 }
 
+function createFold(options) {
+  const wrap = document.createElement("div");
+  wrap.className = `fold fold-${options.kind}`;
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "fold-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  const chevron = document.createElement("span");
+  chevron.className = "fold-chevron";
+  chevron.innerHTML = icon("chevronRight", 14);
+  const label = document.createElement("span");
+  label.textContent = options.label;
+  toggle.append(chevron, label);
+  const content = document.createElement("div");
+  content.className = "fold-content";
+  content.hidden = true;
+  let built = false;
+
+  const setOpen = (open) => {
+    if (open) {
+      if (!built) {
+        built = true;
+        options.render(content);
+        window.setTimeout(() => {
+          for (const frame of content.querySelectorAll("iframe.email-frame")) {
+            measureFrame(frame);
+          }
+        }, 30);
+      }
+      content.hidden = false;
+      toggle.setAttribute("aria-expanded", "true");
+      label.textContent = options.openLabel || options.label;
+      toggle.classList.add("open");
+    } else {
+      content.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+      label.textContent = options.label;
+      toggle.classList.remove("open");
+    }
+  };
+
+  toggle.addEventListener("click", () => {
+    setOpen(toggle.getAttribute("aria-expanded") !== "true");
+  });
+  wrap.append(toggle, content);
+  if (options.startOpen) setOpen(true);
+  return wrap;
+}
+
+function forwardedHeader(header = {}) {
+  const head = document.createElement("div");
+  head.className = "forwarded-head";
+  const line = document.createElement("div");
+  line.className = "forwarded-head-line";
+  const from = document.createElement("span");
+  from.className = "forwarded-from";
+  from.textContent =
+    header.fromName || header.fromEmail || "Earlier message";
+  if (header.fromName && header.fromEmail) {
+    from.title = `${header.fromName} <${header.fromEmail}>`;
+  } else if (header.fromEmail) {
+    from.title = header.fromEmail;
+  }
+  const date = document.createElement("span");
+  date.className = "forwarded-date";
+  date.textContent = header.date || "";
+  line.append(from, date);
+  head.appendChild(line);
+
+  if (header.subject) {
+    const subject = document.createElement("div");
+    subject.className = "forwarded-subject";
+    subject.textContent = header.subject;
+    subject.title = header.subject;
+    head.appendChild(subject);
+  }
+  if (header.to || header.cc) {
+    const people = document.createElement("div");
+    people.className = "forwarded-people";
+    people.textContent = [
+      header.to ? `To: ${header.to}` : "",
+      header.cc ? `Cc: ${header.cc}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    people.title = people.textContent;
+    head.appendChild(people);
+  }
+  return head;
+}
+
+function renderForwardedMessages(container, quoteHtml, options) {
+  const messages = parseForwardedChain(quoteHtml);
+  if (!messages.length) return;
+  const thread = document.createElement("div");
+  thread.className = "forwarded-thread";
+
+  for (const item of messages) {
+    const analysis = analyzeEmail(item.html, {
+      allowImages: options.allowImages,
+      hideSignatures: options.hideSignatures,
+      hideQuotes: true,
+    });
+    if (
+      !analysis.main &&
+      !analysis.signature &&
+      !analysis.quote
+    ) {
+      continue;
+    }
+    const themeName = analysis.mainPlain ? options.selectedTheme : "fog";
+    const theme = EMAIL_THEMES[themeName] || EMAIL_THEMES.fog;
+    const message = document.createElement("div");
+    message.className = "forwarded-message";
+    applyPaperTheme(message, themeName);
+    message.appendChild(forwardedHeader(item.header));
+
+    const body = document.createElement("div");
+    body.className = "message-body forwarded-body";
+    applyPaperTheme(body, themeName);
+    const frames = document.createElement("div");
+    frames.className = "message-frames";
+    body.appendChild(frames);
+
+    const imageUrls = collectImageUrls(
+      [analysis.main, analysis.signature].filter(Boolean).join("")
+    );
+    const mainHtml =
+      theme.scheme === "dark"
+        ? neutralizeDarkText(analysis.main)
+        : analysis.main;
+    appendFrame(
+      frames,
+      createFrame(
+        mainHtml,
+        options.allowImages,
+        "Forwarded message",
+        imageUrls,
+        options.onImageClick || null,
+        theme,
+        null,
+        options.onEmailContext || null
+      ),
+      imageUrls,
+      options.onImageClick || null
+    );
+
+    if (analysis.signature) {
+      body.appendChild(
+        createFold({
+          kind: "signature",
+          label: "Show signature",
+          openLabel: "Hide signature",
+          render: (content) => {
+            const sigThemeName = isPlainFragment(analysis.signature)
+              ? themeName
+              : "fog";
+            const sigTheme =
+              EMAIL_THEMES[sigThemeName] || EMAIL_THEMES.fog;
+            const sigHtml =
+              sigTheme.scheme === "dark"
+                ? neutralizeDarkText(analysis.signature)
+                : analysis.signature;
+            const sigImages = collectImageUrls(analysis.signature);
+            appendFrame(
+              content,
+              createFrame(
+                sigHtml,
+                options.allowImages,
+                "Signature",
+                sigImages,
+                options.onImageClick || null,
+                sigTheme,
+                null,
+                options.onEmailContext || null
+              ),
+              sigImages,
+              options.onImageClick || null
+            );
+          },
+        })
+      );
+    }
+
+    if (analysis.quote) {
+      body.appendChild(
+        createFold({
+          kind: "quote",
+          label: "Show quoted text",
+          openLabel: "Hide quoted text",
+          render: (content) => {
+            const quoteThemeName = isPlainFragment(analysis.quote)
+              ? themeName
+              : "fog";
+            const quoteTheme =
+              EMAIL_THEMES[quoteThemeName] || EMAIL_THEMES.fog;
+            const quoteHtmlValue =
+              quoteTheme.scheme === "dark"
+                ? neutralizeDarkText(analysis.quote)
+                : analysis.quote;
+            const quoteImages = collectImageUrls(analysis.quote);
+            appendFrame(
+              content,
+              createFrame(
+                quoteHtmlValue,
+                options.allowImages,
+                "Quoted text",
+                quoteImages,
+                null,
+                quoteTheme,
+                null,
+                options.onEmailContext || null
+              ),
+              quoteImages,
+              null
+            );
+          },
+        })
+      );
+    }
+
+    message.appendChild(body);
+    thread.appendChild(message);
+  }
+
+  if (thread.children.length) container.appendChild(thread);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Public renderer                                                            */
 /* -------------------------------------------------------------------------- */
@@ -1223,10 +1653,11 @@ function analyzeEmail(sanitized, options = {}) {
     // Choose the content theme from the main message only. A designed
     // signature or folded quote must not force plain main text onto Fog paper.
     const mainPlain = isPlainFragment(body.innerHTML);
+    const quoteForward = quoteFound && isForwardQuote(quoteHtml);
     let main = body.innerHTML;
     let quoteFold = "";
     if (quoteFound) {
-      if (hideQuotes) {
+      if (hideQuotes || quoteForward) {
         quoteFold = quoteHtml;
       } else {
         main += quoteHtml;
@@ -1242,6 +1673,7 @@ function analyzeEmail(sanitized, options = {}) {
       quote: quoteFold,
       quoteFound,
       quoteHtml,
+      quoteForward,
       quotePlain: isPlainFragment(quoteHtml),
       blocked,
     };
@@ -1256,6 +1688,7 @@ function analyzeEmail(sanitized, options = {}) {
       quote: "",
       quoteFound: false,
       quoteHtml: "",
+      quoteForward: false,
       quotePlain: true,
       blocked,
     };
@@ -1279,8 +1712,11 @@ export function inspectEmailForDebug(message, options = {}) {
     signature_preview: "",
     signature_theme: null,
     quote_detected: false,
+    quote_forward: false,
     quote_preview: "",
     quote_theme: null,
+    forwarded_messages: 0,
+    forwarded_headers: [],
     design_tags: (
       (message.body_html || "").match(
         /<(img|table|style|link|video|svg|canvas|iframe|object|embed|picture|hr)\b/gi
@@ -1317,6 +1753,7 @@ export function inspectEmailForDebug(message, options = {}) {
         : "fog";
     }
     result.quote_detected = analysis.quoteFound;
+    result.quote_forward = Boolean(analysis.quoteForward);
     if (analysis.quoteFound) {
       const holder = makeDocument(analysis.quoteHtml);
       result.quote_preview = visibleText(holder.body || holder)
@@ -1325,6 +1762,18 @@ export function inspectEmailForDebug(message, options = {}) {
       result.quote_theme = analysis.quotePlain
         ? result.resolved_theme
         : "fog";
+    }
+    if (analysis.quoteForward) {
+      const forwarded = parseForwardedChain(analysis.quoteHtml);
+      result.forwarded_messages = forwarded.length;
+      result.forwarded_headers = forwarded.slice(0, 12).map((item) => ({
+        from:
+          item.header.fromName ||
+          item.header.fromEmail ||
+          "",
+        date: item.header.date || "",
+        subject: item.header.subject || "",
+      }));
     }
   } catch (error) {
     result.error = String(error);
@@ -1423,41 +1872,54 @@ export function renderEmailBody(container, message, options = {}) {
       folds.push({
         kind: "signature",
         label: "Show signature",
+        openLabel: "Hide signature",
         html: result.signature,
       });
     }
     if (result.quote) {
-      folds.push({
-        kind: "quote",
-        label: "Show quoted text",
-        html: result.quote,
-      });
+      if (result.quoteForward) {
+        folds.push({
+          kind: "forward",
+          label: "Show forwarded messages",
+          openLabel: "Hide forwarded messages",
+          html: result.quote,
+          startOpen: !hideQuotes,
+        });
+      } else {
+        folds.push({
+          kind: "quote",
+          label: "Show quoted text",
+          openLabel: "Hide quoted text",
+          html: result.quote,
+        });
+      }
     }
 
     for (const fold of folds) {
-      const wrap = document.createElement("div");
-      wrap.className = `fold fold-${fold.kind}`;
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "fold-toggle";
-      toggle.setAttribute("aria-expanded", "false");
-      toggle.innerHTML = `<span class="fold-chevron">${icon(
-        "chevronRight",
-        14
-      )}</span><span>${fold.label}</span>`;
-      const foldContent = document.createElement("div");
-      foldContent.className = "fold-content";
-      foldContent.hidden = true;
-      let built = false;
-      toggle.addEventListener("click", () => {
-        const open = toggle.getAttribute("aria-expanded") === "true";
-        if (!open) {
-          if (!built) {
-            const foldTheme = isPlainFragment(fold.html)
+      content.appendChild(
+        createFold({
+          kind: fold.kind,
+          label: fold.label,
+          openLabel: fold.openLabel,
+          startOpen: Boolean(fold.startOpen),
+          render: (foldContent) => {
+            if (fold.kind === "forward") {
+              renderForwardedMessages(foldContent, fold.html, {
+                allowImages,
+                selectedTheme,
+                hideSignatures,
+                onImageClick: options.onImageClick || null,
+                onEmailContext: options.onEmailContext || null,
+              });
+              return;
+            }
+            const foldThemeName = isPlainFragment(fold.html)
               ? mainTheme
               : "fog";
+            const foldTheme =
+              EMAIL_THEMES[foldThemeName] || EMAIL_THEMES.fog;
             const foldHtml =
-              EMAIL_THEMES[foldTheme].scheme === "dark"
+              foldTheme.scheme === "dark"
                 ? neutralizeDarkText(fold.html)
                 : fold.html;
             appendFrame(
@@ -1467,34 +1929,21 @@ export function renderEmailBody(container, message, options = {}) {
                 allowImages,
                 fold.kind === "signature" ? "Signature" : "Quoted text",
                 imageUrls,
-                fold.kind === "quote" ? null : options.onImageClick || null,
-                EMAIL_THEMES[foldTheme],
+                fold.kind === "quote"
+                  ? null
+                  : options.onImageClick || null,
+                foldTheme,
                 null,
                 options.onEmailContext || null
               ),
               imageUrls,
-              fold.kind === "quote" ? null : options.onImageClick || null
+              fold.kind === "quote"
+                ? null
+                : options.onImageClick || null
             );
-            built = true;
-          }
-          foldContent.hidden = false;
-          toggle.setAttribute("aria-expanded", "true");
-          toggle.querySelector("span:last-child").textContent =
-            fold.kind === "signature" ? "Hide signature" : "Hide quoted text";
-          toggle.classList.add("open");
-          window.setTimeout(() => {
-            const frame = foldContent.querySelector("iframe");
-            if (frame) measureFrame(frame);
-          }, 30);
-        } else {
-          foldContent.hidden = true;
-          toggle.setAttribute("aria-expanded", "false");
-          toggle.querySelector("span:last-child").textContent = fold.label;
-          toggle.classList.remove("open");
-        }
-      });
-      wrap.append(toggle, foldContent);
-      content.appendChild(wrap);
+          },
+        })
+      );
     }
 
     if (!result.main || !visibleText(makeDocument(result.main).body)) {

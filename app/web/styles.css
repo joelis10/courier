@@ -2110,6 +2110,84 @@ html[data-content-width="full"] .reader-inner {
   padding: 15px 17px 16px;
 }
 
+.forwarded-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  background: var(--paper-bar);
+}
+
+.forwarded-message {
+  border: 1px solid var(--paper-border);
+  border-radius: 4px;
+  background: var(--paper-bg);
+  overflow: hidden;
+}
+
+.forwarded-head {
+  padding: 7px 11px 8px;
+  border-bottom: 1px solid var(--paper-line);
+  background: var(--paper-bar);
+  color: var(--paper-ink);
+}
+
+.forwarded-head-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.forwarded-from {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forwarded-date {
+  flex: none;
+  margin-left: auto;
+  color: var(--paper-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.forwarded-subject,
+.forwarded-people {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forwarded-subject {
+  font-size: 11.5px;
+  color: var(--paper-ink);
+}
+
+.forwarded-people {
+  color: var(--paper-muted);
+  font-size: 10.5px;
+}
+
+.message-body.forwarded-body {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.forwarded-body .message-frames {
+  padding: 10px 12px;
+}
+
+.forwarded-body > .fold {
+  margin: 0 12px 10px;
+}
+
 .message-body .image-bar {
   display: flex;
   align-items: center;

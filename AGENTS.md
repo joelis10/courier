@@ -236,7 +236,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   mode splits horizontally and hides the list pane so the message remains readable.
   Composer content is preserved when switching modes or minimizing.
 - Signatures and quotes are hidden behind explicit `Show signature` / `Show quoted
-  text` rows. This is a core feature; never regress it.
+  text` rows. This is a core feature; never regress it. Forwarded chains use **Show
+  forwarded messages** and render each embedded message in its own container with its own
+  signature fold.
+- `measureFrame` uses `body.scrollHeight` for normal frames, not `body.offsetHeight` or
+  `documentElement.scrollHeight`; the iframe viewport otherwise makes every short message
+  150px tall. Scaled fixed-width bodies keep the transformed rect height.
 - Summaries push content down in their own panel, with no decorative AI chrome. The
   summary body traps wheel scroll at its boundaries so overscroll does not move the
   email thread.
@@ -576,10 +581,11 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   zoom beyond the stage width and scroll/pan through the overflow.
 - The reader overflow menu has **Copy debug content**. It copies JSON containing the raw
   HTML/text of every message, selected/resolved main theme, plain-text classification for
-  the whole message and the main fragment, per-fragment signature/quote themes, and
-  signature/quote detection previews. Keep this diagnostic action when changing body
-  rendering; it is how users report missed signatures and theme problems. Right-clicking a
-  message header offers **Copy email debug content**, which uses the same payload shape with
+  the whole message and the main fragment, per-fragment signature/quote themes, forwarded
+  message detection and headers, and signature/quote detection previews. Keep this
+  diagnostic action when changing body rendering; it is how users report missed signatures
+  and theme problems. Right-clicking a message header offers **Copy email debug content**,
+  which uses the same payload shape with
   `scope: "message"` and only that message, so one email can be shared without the thread.
 - Opening a thread keeps its toolbar, subject, account badge, and message count visible
   while a spinner occupies only the thread body area. The body stays `visibility: hidden`
@@ -729,6 +735,12 @@ Located in `app/web/js/body.js`.
   `gmail_extra`, `moz-cite-prefix`, `divRplyFwdMsg`, `appendonsend`,
   `mail-editor-reference-message-container`), plus text markers (`On … wrote:`,
   `-----Original Message-----`, Outlook From/Sent/To blocks, long underscores).
+- Forwarded chains are split by `parseForwardedChain` into individual messages. It handles
+  Gmail `.gmail_quote` wrappers, Gmail `On … wrote:` attrs, Outlook From/Sent/To header
+  blocks, and forwarded-message headers. Header detection requires an empty prefix so
+  body text is not mistaken for a header. Plain forwarded messages use the selected content
+  theme; designed ones use Fog. Each message keeps its own signature fold. Regular reply
+  quotes remain a single fold.
 - Signature signals: Gmail and other signature containers, RFC `--` separator,
   common closers on the first line of a block (Regards, Thanks, Sincerely, Best,
   cheers, sent-from-phone), then contact density, logos, addresses, social links.
@@ -790,8 +802,10 @@ thread/unread summaries with
 "You" in the prompt, summary cache restore/discard and trailing-boilerplate cleanup,
 short-summary scroll pass-through, draggable summary popovers with click-away, account
 collapse on switch, hidden single-account badges, resizable panes, email content themes,
-wide-table fitting, theme persistence across reload, and the lightbox carousel/zoom. Verified natively: both
-accounts merged, sidebar, thread opening, 6-message summary offer, context menu replacing
+wide-table fitting, theme persistence across reload, forwarded-message containers with
+per-message headers, themes, and signature folds, and the lightbox carousel/zoom.
+Verified natively: both accounts merged, sidebar, thread opening, 6-message summary offer,
+context menu replacing
 WebKit's page menu, single-message summary streaming, inline images, signature folding,
 and no console errors except Chrome's password-field advisory. Native image clicks used
 synthetic X events and were not a reliable input test; the image path is covered in
