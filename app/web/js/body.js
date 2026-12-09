@@ -1104,15 +1104,14 @@ function measureFrame(frame) {
   try {
     const doc = frame.contentDocument;
     if (!doc || !doc.body) return;
-    let height;
-    if (doc.body.dataset.courierScaled === "1") {
-      height = Math.max(
-        doc.body.getBoundingClientRect().height,
-        22
-      );
-    } else {
-      height = Math.max(doc.body.scrollHeight, 22);
-    }
+    const rect = doc.body.getBoundingClientRect();
+    const height = Math.max(
+      rect.bottom,
+      doc.body.dataset.courierScaled === "1"
+        ? rect.height
+        : doc.body.scrollHeight,
+      22
+    );
     frame.style.height = `${Math.ceil(height) + 1}px`;
   } catch (error) {
     /* The frame may have been detached. */

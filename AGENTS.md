@@ -239,9 +239,11 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   text` rows. This is a core feature; never regress it. Forwarded chains use **Show
   forwarded messages** and render each embedded message in its own container with its own
   signature fold.
-- `measureFrame` uses `body.scrollHeight` for normal frames, not `body.offsetHeight` or
+- `measureFrame` uses the greater of the body rect's bottom and `body.scrollHeight` (or the
+  transformed rect height when scaled), not `body.offsetHeight` or
   `documentElement.scrollHeight`; the iframe viewport otherwise makes every short message
-  150px tall. Scaled fixed-width bodies keep the transformed rect height.
+  150px tall. The rect bottom covers collapsed top margins that `scrollHeight` misses, which
+  otherwise clips the last line of a forwarded message.
 - Summaries push content down in their own panel, with no decorative AI chrome. The
   summary body traps wheel scroll at its boundaries so overscroll does not move the
   email thread.
