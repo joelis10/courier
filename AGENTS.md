@@ -752,6 +752,13 @@ Located in `app/web/js/body.js`.
   in place so open folds survive. Clicking a message header collapses that message.
   Right-clicking it copies forwarded-message debug data with `scope: "forwarded-message"`,
   the parsed header, raw HTML/text, and `inspectEmailForDebug` output.
+- A forward-only message may begin directly with the quoted block. Quote detection accepts
+  an empty prefix only when the extracted quote is a forward; otherwise the body is restored.
+  Signature detection allows an empty prefix after a forward so the forwarder's trailing
+  signature still folds. Empty `appendonsend` markers are not quote boundaries. An outer
+  signature after a forwarded quote stays out of the quote and is folded separately.
+  Forward-only messages skip the empty main frame and show the forward fold before the
+  signature fold.
 - Signature signals: Gmail and other signature containers, RFC `--` separator,
   common closers on the first line of a block (Regards, Thanks, Sincerely, Best,
   cheers, sent-from-phone), then contact density, logos, addresses, social links.
@@ -814,9 +821,9 @@ thread/unread summaries with
 short-summary scroll pass-through, draggable summary popovers with click-away, account
 collapse on switch, hidden single-account badges, resizable panes, email content themes,
 wide-table fitting, theme persistence across reload, forwarded-message containers with
-per-message headers, themes, signature folds, order switching, header collapse,
-forwarded quote-border stripping, forwarded-message debug copy, and the lightbox
-carousel/zoom. Verified natively: both
+per-message headers, themes, signature folds, order switching, header collapse, nested
+forward-only chains, forwarded quote-border stripping, forwarded-message debug copy, and
+the lightbox carousel/zoom. Verified natively: both
 accounts merged, sidebar, thread opening, 6-message summary offer, context menu replacing
 WebKit's page menu, single-message summary streaming, inline images, signature folding,
 and no console errors except Chrome's password-field advisory. Native image clicks used

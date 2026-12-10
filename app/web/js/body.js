@@ -201,6 +201,30 @@ function findStrongSignature(body) {
   return outermost.length ? outermost[outermost.length - 1] : candidates[candidates.length - 1];
 }
 
+function signaturePrefixStart(strong) {
+  if (!strong) return null;
+  let node = strong.previousSibling;
+  while (node) {
+    if (node.nodeType === 3 && !String(node.nodeValue || "").trim()) {
+      node = node.previousSibling;
+      continue;
+    }
+    if (node.nodeType === 1 && node.tagName === "BR") {
+      node = node.previousSibling;
+      continue;
+    }
+    break;
+  }
+  if (
+    node &&
+    node.nodeType === 1 &&
+    /signature[_-]?prefix/i.test(classAndId(node))
+  ) {
+    return node;
+  }
+  return strong;
+}
+
 function closestBlock(node, body) {
   let element = node.nodeType === 1 ? node : node.parentElement;
   if (!element) return null;
@@ -230,6 +254,17 @@ function extractFrom(doc, body, boundary) {
   const range = doc.createRange();
   range.setStartBefore(boundary);
   range.setEnd(body, body.childNodes.length);
+  const fragment = range.extractContents();
+  const holder = doc.createElement("div");
+  holder.appendChild(fragment);
+  return holder.innerHTML;
+}
+
+function extractUntil(doc, body, start, end) {
+  const range = doc.createRange();
+  range.setStartBefore(start);
+  if (end) range.setEndBefore(end);
+  else range.setEnd(body, body.childNodes.length);
   const fragment = range.extractContents();
   const holder = doc.createElement("div");
   holder.appendChild(fragment);
@@ -379,7 +414,7 @@ function findContactTail(body) {
   return null;
 }
 
-function findSignatureBoundary(body) {
+function findSignatureBoundary(body, options = {}) {
   const doc = body.ownerDocument;
   const strong = findStrongSignature(body);
   const closer = findCloserCandidate(body);
@@ -410,18 +445,26 @@ function findSignatureBoundary(body) {
   if (!chosen) chosen = findInlineCloserBoundary(body);
   if (!chosen) chosen = findContactTail(body);
   if (!chosen) return null;
+  if (strong && (chosen === strong || strong.contains(chosen))) {
+    chosen = signaturePrefixStart(strong);
+  }
   if (!body.contains(chosen)) chosen = closestBlock(chosen, body);
   if (!chosen || chosen === body || !containsMeaningfulContent(chosen)) return null;
-  if (!prefixHasContent(body, chosen, doc)) return null;
+  if (!options.allowEmptyPrefix && !prefixHasContent(body, chosen, doc)) {
+    return null;
+  }
   return chosen;
 }
 
-function findQuoteBoundary(body) {
+function findQuoteBoundary(body, options = {}) {
   const doc = body.ownerDocument;
   const hinted = [];
   for (const element of body.querySelectorAll("[class],[id]")) {
     if (element === body) continue;
-    if (QUOTE_HINT.test(classAndId(element))) {
+    if (
+      QUOTE_HINT.test(classAndId(element)) &&
+      containsMeaningfulContent(element)
+    ) {
       hinted.push(element);
     }
   }
@@ -452,7 +495,9 @@ function findQuoteBoundary(body) {
   }
 
   if (!chosen || !body.contains(chosen) || chosen === body) return null;
-  if (!prefixHasContent(body, chosen, doc)) return null;
+  if (!options.allowEmptyPrefix && !prefixHasContent(body, chosen, doc)) {
+    return null;
+  }
   return chosen;
 }
 
@@ -472,7 +517,9 @@ function unwrapQuoteContainer(body, headerNode = null) {
   if (!hinted.length) return;
   let target = null;
   if (headerNode) {
-    target = hinted.find((element) => element.contains(headerNode));
+    target = hinted.find(
+      (element) => element !== headerNode && element.contains(headerNode)
+    );
   }
   if (!target) {
     target = hinted.find((element) => {
@@ -634,7 +681,7 @@ function parseForwardedChain(html) {
     if (header && header.node.parentNode) header.node.remove();
     unwrapQuoteContainer(body);
 
-    const boundary = findQuoteBoundary(body);
+    const boundary = findQuoteBoundary(body, { allowEmptyPrefix: true });
     let messageHtml = "";
     let nextHtml = "";
     if (boundary) {
@@ -1700,22 +1747,40 @@ function analyzeEmail(sanitized, options = {}) {
   try {
     let quoteHtml = "";
     let quoteFound = false;
-    const quote = findQuoteBoundary(body);
+    const beforeQuote = body.innerHTML;
+    const quote = findQuoteBoundary(body, { allowEmptyPrefix: true });
     if (quote) {
-      quoteFound = true;
-      quoteHtml = extractFrom(doc, body, quote);
+      const prefixed = prefixHasContent(body, quote, doc);
+      const strong = findStrongSignature(body);
+      let quoteEnd = null;
+      if (strong) {
+        const start = signaturePrefixStart(strong);
+        if (isBefore(quote, start) && !quote.contains(start)) {
+          quoteEnd = start;
+        }
+      }
+      const extracted = extractUntil(doc, body, quote, quoteEnd);
+      if (prefixed || isForwardQuote(extracted)) {
+        quoteFound = true;
+        quoteHtml = extracted;
+      } else {
+        body.innerHTML = beforeQuote;
+      }
     }
 
+    const quoteForward = quoteFound && isForwardQuote(quoteHtml);
     let signatureHtml = "";
     let signatureCandidate = "";
     let signatureFound = false;
     if (hideSignatures) {
       const before = body.innerHTML;
-      const signature = findSignatureBoundary(body);
+      const signature = findSignatureBoundary(body, {
+        allowEmptyPrefix: quoteForward,
+      });
       if (signature) {
         signatureFound = true;
         signatureCandidate = extractFrom(doc, body, signature);
-        if (containsMeaningfulContent(body)) {
+        if (containsMeaningfulContent(body) || quoteForward) {
           signatureHtml = signatureCandidate;
         } else {
           body.innerHTML = before;
@@ -1726,7 +1791,6 @@ function analyzeEmail(sanitized, options = {}) {
     // Choose the content theme from the main message only. A designed
     // signature or folded quote must not force plain main text onto Fog paper.
     const mainPlain = isPlainFragment(body.innerHTML);
-    const quoteForward = quoteFound && isForwardQuote(quoteHtml);
     let main = body.innerHTML;
     let quoteFold = "";
     if (quoteFound) {
@@ -1899,6 +1963,9 @@ export function renderEmailBody(container, message, options = {}) {
       EMAIL_THEMES[mainTheme].scheme === "dark"
         ? neutralizeDarkText(result.main)
         : result.main;
+    const mainHasContent = containsMeaningfulContent(
+      makeDocument(result.main).body
+    );
     const imageUrls = collectImageUrls(
       [result.main, result.signature].filter(Boolean).join("")
     );
@@ -1928,45 +1995,54 @@ export function renderEmailBody(container, message, options = {}) {
     content.className = "message-frames";
     bodyShell.appendChild(content);
 
-    const main = createFrame(
-      mainHtml,
-      allowImages,
-      "Message content",
-      imageUrls,
-      options.onImageClick || null,
-      EMAIL_THEMES[mainTheme],
-      settleMain,
-      options.onEmailContext || null
-    );
-    appendFrame(content, main, imageUrls, options.onImageClick || null);
+    if (!result.quoteForward || mainHasContent) {
+      const main = createFrame(
+        mainHtml,
+        allowImages,
+        "Message content",
+        imageUrls,
+        options.onImageClick || null,
+        EMAIL_THEMES[mainTheme],
+        settleMain,
+        options.onEmailContext || null
+      );
+      appendFrame(content, main, imageUrls, options.onImageClick || null);
+    } else {
+      settleMain();
+    }
 
     const folds = [];
-    if (result.signature) {
-      folds.push({
-        kind: "signature",
-        label: "Show signature",
-        openLabel: "Hide signature",
-        html: result.signature,
-      });
-    }
+    const signatureFold = result.signature
+      ? {
+          kind: "signature",
+          label: "Show signature",
+          openLabel: "Hide signature",
+          html: result.signature,
+        }
+      : null;
+    let quoteFold = null;
     if (result.quote) {
       if (result.quoteForward) {
-        folds.push({
+        quoteFold = {
           kind: "forward",
           label: "Show forwarded messages",
           openLabel: "Hide forwarded messages",
           html: result.quote,
           startOpen: !hideQuotes,
-        });
+        };
       } else {
-        folds.push({
+        quoteFold = {
           kind: "quote",
           label: "Show quoted text",
           openLabel: "Hide quoted text",
           html: result.quote,
-        });
+        };
       }
     }
+    const forwardOnly = Boolean(result.quoteForward && !mainHasContent);
+    if (forwardOnly && quoteFold) folds.push(quoteFold);
+    if (signatureFold) folds.push(signatureFold);
+    if (!forwardOnly && quoteFold) folds.push(quoteFold);
 
     for (const fold of folds) {
       content.appendChild(
@@ -2023,7 +2099,7 @@ export function renderEmailBody(container, message, options = {}) {
       );
     }
 
-    if (!result.main || !visibleText(makeDocument(result.main).body)) {
+    if (!mainHasContent && !result.quoteForward && !result.signature) {
       const empty = document.createElement("p");
       empty.className = "body-empty";
       empty.textContent = "This message has no readable content.";
