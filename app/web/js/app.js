@@ -197,6 +197,8 @@ const state = {
   viewEditorKeyHandler: null,
   labelEditor: null,
   labelEditorKeyHandler: null,
+  labelDrag: null,
+  labelClickLockedUntil: 0,
   expandedAccounts: new Set(["all"]),
   expandedLabelLists: new Set(),
   accountFilter: null,
@@ -425,9 +427,22 @@ function accountHasLabel(accountId, name) {
 }
 
 function labelsForAccount(accountId) {
-  return (state.labels || []).filter(
-    (label) => label.accounts && label.accounts[accountId]
-  );
+  const account = accountFor(accountId);
+  const manual = Boolean(account && account.label_order_manual);
+  return (state.labels || [])
+    .filter((label) => label.accounts && label.accounts[accountId])
+    .sort((a, b) => {
+      if (manual) {
+        const aPosition = Number(a.positions?.[accountId]) || 0;
+        const bPosition = Number(b.positions?.[accountId]) || 0;
+        if (aPosition && bPosition && aPosition !== bPosition) {
+          return aPosition - bPosition;
+        }
+        if (aPosition && !bPosition) return -1;
+        if (!aPosition && bPosition) return 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
 }
 
 function viewById(viewId) {
@@ -473,7 +488,10 @@ function accountLabelsHtml(accountId, labels) {
     return `<div class="account-label-list"><div class="account-label-empty">No labels</div></div>`;
   }
   const expanded = state.expandedLabelLists.has(key);
-  const sorted = [...labels].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted =
+    key === "all"
+      ? [...labels].sort((a, b) => a.name.localeCompare(b.name))
+      : labels;
   const visible = expanded ? sorted : sorted.slice(0, 5);
   const rows = visible
     .map((label) => {
@@ -488,6 +506,7 @@ function accountLabelsHtml(accountId, labels) {
         : "";
       const iconName = bucket.icon || label.icon || "tag";
       const labelId = key === "all" ? "" : label.ids?.[accountId] || "";
+      const draggable = key !== "all" && Boolean(labelId);
       const active =
         !state.viewId &&
         state.labelName &&
@@ -497,7 +516,9 @@ function accountLabelsHtml(accountId, labels) {
           : state.accountFilter === accountId);
       return `<button class="folder-row label-row account-label-row ${
         active ? "active" : ""
-      }" data-action="label" data-label="${esc(label.name)}" data-label-account="${esc(
+      }" draggable="${draggable ? "true" : "false"}" data-action="label" data-label="${esc(
+        label.name
+      )}" data-label-account="${esc(
         key
       )}" data-label-id="${esc(labelId)}" title="${esc(label.name)}${
         unread ? `, ${unread} unread` : ""
@@ -5203,6 +5224,19 @@ function accountEditorHtml(account) {
       </select>
     </div>
     <p class="settings-note">Opened when this account is selected. Create views from the account’s right-click menu.</p>
+    <div class="pref-row">
+      <div class="pref-row-label">Label order<div class="pref-row-hint" id="account-label-order-hint">${
+        account.label_order_manual ? "Custom" : "Automatic, alphabetical"
+      }</div></div>
+      <button class="btn" id="account-label-order-reset" data-action="label-order-reset" data-account="${esc(
+        account.id
+      )}" ${account.label_order_manual ? "" : "disabled"}>Reset label order</button>
+    </div>
+    <p class="settings-note" id="account-label-order-note">${
+      account.label_order_manual
+        ? "Labels keep the order you set by dragging them in the sidebar. Reset restores alphabetical order."
+        : "Labels are alphabetical. Drag labels in the sidebar to set a custom order for this account."
+    }</p>
     <div class="settings-actions">
       <button class="btn accent" data-action="account-save" data-account="${esc(account.id)}">Save</button>
       <button class="btn" data-action="account-edit-cancel">Cancel</button>
@@ -5225,6 +5259,25 @@ function accountEditorHtml(account) {
       <span class="settings-status" id="account-signature-status" aria-live="polite"></span>
     </div>
   </div>`;
+}
+
+function updateAccountEditorLabelOrder(accountId) {
+  const account = accountFor(accountId);
+  if (!account || state.editingAccountId !== accountId) return;
+  const hint = $("#account-label-order-hint");
+  if (hint) {
+    hint.textContent = account.label_order_manual
+      ? "Custom"
+      : "Automatic, alphabetical";
+  }
+  const button = $("#account-label-order-reset");
+  if (button) button.disabled = !account.label_order_manual;
+  const note = $("#account-label-order-note");
+  if (note) {
+    note.textContent = account.label_order_manual
+      ? "Labels keep the order you set by dragging them in the sidebar. Reset restores alphabetical order."
+      : "Labels are alphabetical. Drag labels in the sidebar to set a custom order for this account.";
+  }
 }
 
 function settingsAccountHtml(account) {
@@ -6588,6 +6641,116 @@ async function saveLabelEditor() {
   } catch (error) {
     if (errorHost) errorHost.textContent = error.message;
   }
+}
+
+async function saveAccountLabelOrder(accountId, orderedIds) {
+  const account = accountFor(accountId);
+  if (!account) return;
+  account.label_order_manual = true;
+  for (const label of state.labels || []) {
+    const labelId = label.ids?.[accountId];
+    if (!labelId) continue;
+    label.positions = label.positions || {};
+    const index = orderedIds.indexOf(labelId);
+    label.positions[accountId] = index >= 0 ? index + 1 : 0;
+  }
+  renderSidebar();
+  try {
+    const data = await api("/api/labels/order", {
+      method: "POST",
+      body: { account: accountId, order: orderedIds },
+    });
+    state.labels = data.state.labels || state.labels;
+    state.accounts = data.state.accounts || state.accounts;
+    state.counts = data.state.counts || state.counts;
+    renderSidebar();
+    updateAccountEditorLabelOrder(accountId);
+    if (data.first_manual) {
+      await showModal({
+        title: "Custom label order",
+        message:
+          "Automatic alphabetical ordering is now off for this account. Labels keep the order you set. Reset the order in Settings → Accounts, or from the account’s right-click menu.",
+        confirmLabel: "Got it",
+        hideCancel: true,
+      });
+    }
+  } catch (error) {
+    toast(error.message || "Could not save the label order", true);
+    await refreshState({ quiet: true });
+  }
+}
+
+async function resetLabelOrder(accountId) {
+  const account = accountFor(accountId);
+  if (!account || !account.label_order_manual) return;
+  const confirmed = await showModal({
+    title: "Reset label order?",
+    message: `Labels for ${account.email} will return to alphabetical order.`,
+    confirmLabel: "Reset order",
+    cancelLabel: "Keep custom order",
+  });
+  if (!confirmed) return;
+  try {
+    const data = await api("/api/labels/order/reset", {
+      method: "POST",
+      body: { account: accountId },
+    });
+    state.labels = data.state.labels || state.labels;
+    state.accounts = data.state.accounts || state.accounts;
+    state.counts = data.state.counts || state.counts;
+    renderSidebar();
+    updateAccountEditorLabelOrder(accountId);
+    toast("Label order reset");
+  } catch (error) {
+    toast(error.message || "Could not reset the label order", true);
+  }
+}
+
+function clearLabelDrag() {
+  state.labelDrag = null;
+  $$(".account-label-row.dragging, .account-label-row.drag-before, .account-label-row.drag-after").forEach(
+    (row) => row.classList.remove("dragging", "drag-before", "drag-after")
+  );
+}
+
+function labelDropRow(event, drag) {
+  const row = event.target.closest?.(
+    ".account-label-row[draggable='true']"
+  );
+  if (!row) return null;
+  if (row.dataset.labelAccount !== drag.accountId) return null;
+  if (!row.dataset.labelId || row.dataset.labelId === drag.labelId) return null;
+  return row;
+}
+
+async function dropAccountLabel(event) {
+  const drag = state.labelDrag;
+  if (!drag) return;
+  const row = labelDropRow(event, drag);
+  if (!row) {
+    clearLabelDrag();
+    return;
+  }
+  event.preventDefault();
+  const targetId = row.dataset.labelId;
+  const before = row.classList.contains("drag-before");
+  const draggedId = drag.labelId;
+  const accountId = drag.accountId;
+  state.labelClickLockedUntil = Date.now() + 250;
+  clearLabelDrag();
+  if (!targetId || targetId === draggedId) return;
+  const labels = labelsForAccount(accountId);
+  const ids = labels
+    .map((label) => label.ids?.[accountId])
+    .filter(Boolean);
+  const from = ids.indexOf(draggedId);
+  const target = ids.indexOf(targetId);
+  if (from < 0 || target < 0 || from === target) return;
+  const moving = ids.splice(from, 1)[0];
+  let insertAt = from < target ? target - 1 : target;
+  if (!before) insertAt += 1;
+  ids.splice(insertAt, 0, moving);
+  await saveAccountLabelOrder(accountId, ids);
 }
 
 function splitViewList(value) {
@@ -8258,6 +8421,16 @@ function openAccountContextMenu(account, x, y) {
       icon: "tag",
       attrs: `data-account="${esc(account.id)}"`,
     },
+  ];
+  if (account.label_order_manual) {
+    items.push({
+      label: "Reset label order",
+      action: "label-order-reset",
+      icon: "refresh",
+      attrs: `data-account="${esc(account.id)}"`,
+    });
+  }
+  items.push(
     active
       ? { label: "Show all accounts", action: "all-accounts", icon: "layers" }
       : {
@@ -8265,8 +8438,8 @@ function openAccountContextMenu(account, x, y) {
           action: "account-filter",
           icon: "layers",
           attrs: `data-account="${esc(account.id)}"`,
-        },
-  ];
+        }
+  );
   items.push({ label: "Reconnect", action: "oauth-connect", icon: "refresh" });
   openMenuAt(x, y, items);
 }
@@ -8836,6 +9009,7 @@ function showModal({
   confirmLabel = "OK",
   cancelLabel = "Cancel",
   danger = false,
+  hideCancel = false,
 }) {
   return new Promise((resolve) => {
     if (state.modalOpen) return resolve(false);
@@ -8850,7 +9024,7 @@ function showModal({
         ${message ? '<p class="modal-text"></p>' : ""}
         ${input ? `<input class="modal-input" type="text" autocomplete="off" spellcheck="false">` : ""}
         <div class="modal-actions">
-          <button type="button" class="btn modal-cancel"></button>
+          ${hideCancel ? "" : '<button type="button" class="btn modal-cancel"></button>'}
           <button type="button" class="btn ${danger ? "danger" : "accent"} modal-confirm"></button>
         </div>
       </div>`;
@@ -8862,7 +9036,8 @@ function showModal({
       inputEl.placeholder = placeholder;
       inputEl.setAttribute("aria-label", title);
     }
-    $(".modal-cancel", root).textContent = cancelLabel;
+    const cancelEl = $(".modal-cancel", root);
+    if (cancelEl) cancelEl.textContent = cancelLabel;
     const confirmEl = $(".modal-confirm", root);
     confirmEl.textContent = confirmLabel;
 
@@ -8889,7 +9064,9 @@ function showModal({
     };
     document.addEventListener("keydown", onKey, true);
     $(".modal-backdrop", root).addEventListener("click", () => finish(input ? null : false));
-    $(".modal-cancel", root).addEventListener("click", () => finish(input ? null : false));
+    if (cancelEl) {
+      cancelEl.addEventListener("click", () => finish(input ? null : false));
+    }
     confirmEl.addEventListener("click", () =>
       finish(input ? inputEl.value.trim() || null : true)
     );
@@ -9838,6 +10015,9 @@ async function handleAction(element, event) {
     case "label-save":
       await saveLabelEditor();
       return;
+    case "label-order-reset":
+      await resetLabelOrder(element.dataset.account);
+      return;
     case "toggle-account-labels": {
       const key = element.dataset.account;
       if (!key) return;
@@ -10577,6 +10757,64 @@ function bindEvents() {
   document.addEventListener("pointerup", finishSummaryDrag);
   document.addEventListener("pointercancel", finishSummaryDrag);
 
+  document.addEventListener("dragstart", (event) => {
+    const row = event.target.closest?.(
+      ".account-label-row[draggable='true']"
+    );
+    if (!row) return;
+    const accountId = row.dataset.labelAccount;
+    const labelId = row.dataset.labelId;
+    if (!accountId || accountId === "all" || !labelId) {
+      event.preventDefault();
+      return;
+    }
+    state.labelDrag = { accountId, labelId };
+    row.classList.add("dragging");
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", labelId);
+    }
+  });
+
+  document.addEventListener("dragover", (event) => {
+    const drag = state.labelDrag;
+    if (!drag) return;
+    const row = labelDropRow(event, drag);
+    if (!row) {
+      $$(".account-label-row.drag-before, .account-label-row.drag-after").forEach(
+        (other) => other.classList.remove("drag-before", "drag-after")
+      );
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const rect = row.getBoundingClientRect();
+    const before = event.clientY < rect.top + rect.height / 2;
+    const list = row.parentElement;
+    for (const other of $$(".account-label-row", list)) {
+      if (other === row) continue;
+      other.classList.remove("drag-before", "drag-after");
+    }
+    row.classList.toggle("drag-before", before);
+    row.classList.toggle("drag-after", !before);
+  });
+
+  document.addEventListener("dragleave", (event) => {
+    if (!state.labelDrag) return;
+    const row = event.target.closest?.(
+      ".account-label-row[draggable='true']"
+    );
+    if (!row) return;
+    const related = event.relatedTarget;
+    if (related && row.contains(related)) return;
+    row.classList.remove("drag-before", "drag-after");
+  });
+
+  document.addEventListener("drop", async (event) => {
+    await dropAccountLabel(event);
+  });
+  document.addEventListener("dragend", clearLabelDrag);
+
   document.addEventListener("contextmenu", (event) => {
     const target = event.target;
     const viewRow = target.closest?.(".view-row[data-view]");
@@ -10668,6 +10906,12 @@ function bindEvents() {
   );
 
   document.addEventListener("click", async (event) => {
+    if (
+      Date.now() < state.labelClickLockedUntil &&
+      event.target.closest?.(".account-label-row")
+    ) {
+      return;
+    }
     if (
       state.contextSummary &&
       !event.target.closest?.("#summary-popover") &&

@@ -258,7 +258,10 @@ Notification settings include:
 - **Accounts own their labels.** Expand an account in the sidebar to see its labels, five
   at a time with **Show more**. **All accounts** is expandable too and shows merged labels.
   Labels with no recently synced threads still appear; selecting one fetches its mail.
-  Labels stay alphabetical even when their counts change. Switching accounts collapses
+  Labels stay alphabetical even when their counts change. Drag a label within an account to
+  set a custom order; automatic ordering turns off for that account. **Reset label order**
+  in the account editor or the account's right-click menu restores alphabetical order.
+  Merged All accounts labels stay alphabetical. Switching accounts collapses
   the account you left and expands the one you selected. The chevrons still expand or
   collapse any account independently.
 - Account badges disappear while a single account is selected; labels stay on the cards.

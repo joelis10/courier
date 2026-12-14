@@ -328,6 +328,9 @@ class App:
             "signature_present": bool(row["signature_html"])
             if "signature_html" in row.keys()
             else False,
+            "label_order_manual": bool(row["label_order_manual"])
+            if "label_order_manual" in row.keys()
+            else False,
             "unread": counts.get("unread", 0),
             "inbox_unread": counts.get("inbox_unread", 0),
             "folders": counts.get("folders", {}),
@@ -558,6 +561,12 @@ class ApiHandler(BaseHTTPRequestHandler):
                     return
                 if url.path == "/api/labels/update":
                     self._update_label(payload)
+                    return
+                if url.path == "/api/labels/order":
+                    self._set_label_order(payload)
+                    return
+                if url.path == "/api/labels/order/reset":
+                    self._reset_label_order(payload)
                     return
                 if url.path == "/api/open-attachment":
                     self._open_attachment(payload)
@@ -1651,6 +1660,39 @@ class ApiHandler(BaseHTTPRequestHandler):
             "label": self._label_public(saved) if saved else None,
             "state": self.app.state(),
         })
+
+    def _set_label_order(self, payload: dict[str, Any]) -> None:
+        account_id = str(payload.get("account") or "")
+        if not self.app.store.get_account(account_id):
+            raise ApiError("Account not found.", 404)
+        order = payload.get("order")
+        if not isinstance(order, list):
+            raise ApiError("Invalid label order.")
+        known = {
+            row["id"]
+            for row in self.app.store.labels()
+            if row["account_id"] == account_id
+        }
+        label_ids: list[str] = []
+        for value in order:
+            label_id = str(value or "")
+            if label_id in known and label_id not in label_ids:
+                label_ids.append(label_id)
+        if not label_ids:
+            raise ApiError("The label order is out of date.", 409)
+        first_manual = self.app.store.set_label_order(account_id, label_ids)
+        self._send_json({
+            "saved": True,
+            "first_manual": first_manual,
+            "state": self.app.state(),
+        })
+
+    def _reset_label_order(self, payload: dict[str, Any]) -> None:
+        account_id = str(payload.get("account") or "")
+        if not self.app.store.get_account(account_id):
+            raise ApiError("Account not found.", 404)
+        self.app.store.reset_label_order(account_id)
+        self._send_json({"reset": True, "state": self.app.state()})
 
     def _delete_view(self, payload: dict[str, Any]) -> None:
         try:

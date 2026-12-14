@@ -502,12 +502,16 @@ class MigrationTests(unittest.TestCase):
                 self.assertIsNone(row["default_view_id"])
                 self.assertIn("signature_enabled", row.keys())
                 self.assertIn("signature_html", row.keys())
+                self.assertIn("label_order_manual", row.keys())
+                self.assertEqual(row["label_order_manual"], 0)
                 label = store.get_label("old", "Label_old")
                 self.assertIsNotNone(label)
                 self.assertIn("icon", label.keys())
                 self.assertIn("local_color", label.keys())
+                self.assertIn("position", label.keys())
                 self.assertIsNone(label["icon"])
                 self.assertIsNone(label["local_color"])
+                self.assertEqual(label["position"], 0)
                 self.assertEqual(store.views(), [])
             finally:
                 store.close()
@@ -1118,6 +1122,82 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(rows["Label_one"]["local_color"], "#123456")
         self.assertIsNone(rows["Label_two"]["icon"])
         self.assertIsNone(rows["Label_two"]["local_color"])
+
+    def test_manual_label_order_persists_and_resets(self):
+        self.store.replace_labels(
+            "a1",
+            [
+                {
+                    "id": "Label_z",
+                    "name": "Zebra",
+                    "type": "user",
+                    "color": {"backgroundColor": "#4A86E8"},
+                },
+                {
+                    "id": "Label_a",
+                    "name": "Alpha",
+                    "type": "user",
+                    "color": {"backgroundColor": "#16A766"},
+                },
+            ],
+        )
+        self.assertEqual(self.store.get_account("a1")["label_order_manual"], 0)
+        self.assertTrue(
+            self.store.set_label_order("a1", ["Label_z", "Label_a"])
+        )
+        summary = {item["name"].lower(): item for item in self.store.label_summary()}
+        self.assertEqual(summary["zebra"]["positions"], {"a1": 1})
+        self.assertEqual(summary["alpha"]["positions"], {"a1": 2})
+        self.assertEqual(self.store.get_account("a1")["label_order_manual"], 1)
+
+        # A Gmail refresh keeps saved positions and appends new labels.
+        self.store.replace_labels(
+            "a1",
+            [
+                {
+                    "id": "Label_z",
+                    "name": "Zebra",
+                    "type": "user",
+                    "color": {"backgroundColor": "#4A86E8"},
+                },
+                {
+                    "id": "Label_a",
+                    "name": "Alpha",
+                    "type": "user",
+                    "color": {"backgroundColor": "#16A766"},
+                },
+                {
+                    "id": "Label_m",
+                    "name": "Middle",
+                    "type": "user",
+                    "color": None,
+                },
+            ],
+        )
+        rows = {row["id"]: row for row in self.store.labels()}
+        self.assertEqual(rows["Label_z"]["position"], 1)
+        self.assertEqual(rows["Label_a"]["position"], 2)
+        self.assertEqual(rows["Label_m"]["position"], 3)
+        self.assertFalse(
+            self.store.set_label_order("a1", ["Label_a", "Label_z", "Label_m"])
+        )
+        self.store.upsert_label(
+            "a1", "Label_n", name="New", color=None, icon="star"
+        )
+        rows = {row["id"]: row for row in self.store.labels()}
+        self.assertEqual(rows["Label_a"]["position"], 1)
+        self.assertEqual(rows["Label_z"]["position"], 2)
+        self.assertEqual(rows["Label_n"]["position"], 4)
+
+        self.store.reset_label_order("a1")
+        self.assertEqual(self.store.get_account("a1")["label_order_manual"], 0)
+        self.assertTrue(
+            all(row["position"] == 0 for row in self.store.labels())
+        )
+        self.assertEqual(
+            {item["name"].lower() for item in self.store.label_summary()},
+            {"zebra", "alpha", "middle", "new"},
+        )
 
     def test_refresh_intervals(self):
         manager = SyncManager(self.store, FakeGmail(make_thread()))

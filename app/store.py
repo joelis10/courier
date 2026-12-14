@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 FOLDERS = ("inbox", "starred", "sent", "drafts", "spam", "trash", "archive")
 FOLDER_LABELS = {
@@ -84,6 +84,7 @@ class Store:
                 default_view_id INTEGER,
                 signature_enabled INTEGER DEFAULT 0,
                 signature_html TEXT DEFAULT '',
+                label_order_manual INTEGER DEFAULT 0,
                 created_at INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS threads (
@@ -136,6 +137,7 @@ class Store:
                 color TEXT,
                 icon TEXT,
                 local_color TEXT,
+                position INTEGER DEFAULT 0,
                 PRIMARY KEY (account_id, id)
             );
             CREATE INDEX IF NOT EXISTS labels_name ON labels(lower(name));
@@ -177,6 +179,10 @@ class Store:
             self.conn.execute(
                 "ALTER TABLE accounts ADD COLUMN signature_html TEXT DEFAULT ''"
             )
+        if "label_order_manual" not in columns:
+            self.conn.execute(
+                "ALTER TABLE accounts ADD COLUMN label_order_manual INTEGER DEFAULT 0"
+            )
         thread_columns = {
             row["name"] for row in self.conn.execute("PRAGMA table_info(threads)")
         }
@@ -189,6 +195,10 @@ class Store:
             self.conn.execute("ALTER TABLE labels ADD COLUMN icon TEXT")
         if "local_color" not in label_columns:
             self.conn.execute("ALTER TABLE labels ADD COLUMN local_color TEXT")
+        if "position" not in label_columns:
+            self.conn.execute(
+                "ALTER TABLE labels ADD COLUMN position INTEGER DEFAULT 0"
+            )
         self.conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         self.conn.commit()
 
@@ -1000,13 +1010,24 @@ class Store:
 
     def replace_labels(self, account_id: str, labels: list[dict[str, Any]]) -> None:
         with self.lock:
+            account = self.conn.execute(
+                "SELECT label_order_manual FROM accounts WHERE id=?",
+                (account_id,),
+            ).fetchone()
+            manual = bool(account["label_order_manual"]) if account else False
             existing = {
                 row["id"]: row
                 for row in self.conn.execute(
-                    "SELECT id,icon,local_color FROM labels WHERE account_id=?",
+                    "SELECT id,icon,local_color,position FROM labels WHERE account_id=?",
                     (account_id,),
                 )
             }
+            next_position = (
+                max((int(row["position"] or 0) for row in existing.values()), default=0)
+                + 1
+                if manual
+                else 0
+            )
             keep: list[str] = []
             for label in labels:
                 label_id = str(label.get("id") or "")
@@ -1023,13 +1044,21 @@ class Store:
                 old = existing.get(label_id)
                 icon = old["icon"] if old else None
                 local_color = old["local_color"] if old else None
+                if old:
+                    position = int(old["position"] or 0)
+                elif manual:
+                    position = next_position
+                    next_position += 1
+                else:
+                    position = 0
                 self.conn.execute(
                     "INSERT INTO labels("
-                    "account_id,id,name,color,icon,local_color"
-                    ") VALUES(?,?,?,?,?,?) "
+                    "account_id,id,name,color,icon,local_color,position"
+                    ") VALUES(?,?,?,?,?,?,?) "
                     "ON CONFLICT(account_id,id) DO UPDATE SET "
                     "name=excluded.name,color=excluded.color,"
-                    "icon=excluded.icon,local_color=excluded.local_color",
+                    "icon=excluded.icon,local_color=excluded.local_color,"
+                    "position=excluded.position",
                     (
                         account_id,
                         label_id,
@@ -1037,6 +1066,7 @@ class Store:
                         color,
                         icon,
                         local_color,
+                        position,
                     ),
                 )
                 keep.append(label_id)
@@ -1055,13 +1085,13 @@ class Store:
 
     def labels(self) -> list[sqlite3.Row]:
         return self._rows(
-            "SELECT account_id,id,name,color,icon,local_color "
+            "SELECT account_id,id,name,color,icon,local_color,position "
             "FROM labels ORDER BY lower(name), name"
         )
 
     def get_label(self, account_id: str, label_id: str) -> sqlite3.Row | None:
         return self._row(
-            "SELECT account_id,id,name,color,icon,local_color "
+            "SELECT account_id,id,name,color,icon,local_color,position "
             "FROM labels WHERE account_id=? AND id=?",
             (account_id, label_id),
         )
@@ -1076,15 +1106,96 @@ class Store:
         icon: str | None = None,
         local_color: str | None = None,
     ) -> None:
-        self._write(
-            "INSERT INTO labels("
-            "account_id,id,name,color,icon,local_color"
-            ") VALUES(?,?,?,?,?,?) "
-            "ON CONFLICT(account_id,id) DO UPDATE SET "
-            "name=excluded.name,color=excluded.color,"
-            "icon=excluded.icon,local_color=excluded.local_color",
-            (account_id, label_id, name, color, icon, local_color),
-        )
+        with self.lock:
+            existing = self.conn.execute(
+                "SELECT position FROM labels WHERE account_id=? AND id=?",
+                (account_id, label_id),
+            ).fetchone()
+            if existing:
+                position = int(existing["position"] or 0)
+            else:
+                account = self.conn.execute(
+                    "SELECT label_order_manual FROM accounts WHERE id=?",
+                    (account_id,),
+                ).fetchone()
+                manual = bool(account["label_order_manual"]) if account else False
+                position = 0
+                if manual:
+                    row = self.conn.execute(
+                        "SELECT MAX(position) AS position FROM labels "
+                        "WHERE account_id=?",
+                        (account_id,),
+                    ).fetchone()
+                    position = int(row["position"] or 0) + 1
+            self.conn.execute(
+                "INSERT INTO labels("
+                "account_id,id,name,color,icon,local_color,position"
+                ") VALUES(?,?,?,?,?,?,?) "
+                "ON CONFLICT(account_id,id) DO UPDATE SET "
+                "name=excluded.name,color=excluded.color,"
+                "icon=excluded.icon,local_color=excluded.local_color,"
+                "position=excluded.position",
+                (
+                    account_id,
+                    label_id,
+                    name,
+                    color,
+                    icon,
+                    local_color,
+                    position,
+                ),
+            )
+            self.conn.commit()
+
+    def set_label_order(self, account_id: str, label_ids: list[str]) -> bool:
+        """Store a manual label order and report whether it is the first one."""
+        with self.lock:
+            account = self.conn.execute(
+                "SELECT label_order_manual FROM accounts WHERE id=?",
+                (account_id,),
+            ).fetchone()
+            if not account:
+                return False
+            was_manual = bool(account["label_order_manual"])
+            valid = {
+                row["id"]
+                for row in self.conn.execute(
+                    "SELECT id FROM labels WHERE account_id=?", (account_id,)
+                )
+            }
+            ordered: list[str] = []
+            for label_id in label_ids:
+                if label_id in valid and label_id not in ordered:
+                    ordered.append(label_id)
+            if not ordered:
+                return False
+            for position, label_id in enumerate(ordered, start=1):
+                self.conn.execute(
+                    "UPDATE labels SET position=? WHERE account_id=? AND id=?",
+                    (position, account_id, label_id),
+                )
+            placeholders = ",".join("?" for _ in ordered)
+            self.conn.execute(
+                "UPDATE labels SET position=0 WHERE account_id=? "
+                f"AND id NOT IN ({placeholders})",
+                (account_id, *ordered),
+            )
+            self.conn.execute(
+                "UPDATE accounts SET label_order_manual=1 WHERE id=?",
+                (account_id,),
+            )
+            self.conn.commit()
+            return not was_manual
+
+    def reset_label_order(self, account_id: str) -> None:
+        with self.lock:
+            self.conn.execute(
+                "UPDATE labels SET position=0 WHERE account_id=?", (account_id,)
+            )
+            self.conn.execute(
+                "UPDATE accounts SET label_order_manual=0 WHERE id=?", (account_id,)
+            )
+            self.conn.commit()
 
     def label_summary(self) -> list[dict[str, Any]]:
         label_rows = self.labels()
@@ -1093,6 +1204,7 @@ class Store:
         for row in label_rows:
             display_color = row["local_color"] or row["color"]
             icon = row["icon"] or ""
+            position = int(row["position"] or 0)
             by_account.setdefault(row["account_id"], {})[row["id"]] = {
                 "name": row["name"],
                 "color": display_color,
@@ -1109,9 +1221,11 @@ class Store:
                     "unread": 0,
                     "accounts": {},
                     "ids": {},
+                    "positions": {},
                 },
             )
             item["ids"].setdefault(row["account_id"], row["id"])
+            item["positions"].setdefault(row["account_id"], position)
             bucket = item["accounts"].setdefault(
                 row["account_id"],
                 {

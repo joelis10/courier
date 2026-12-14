@@ -599,6 +599,26 @@ a {
   width: 15px;
 }
 
+.account-label-row[draggable="true"] {
+  cursor: grab;
+}
+
+.account-label-row[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.account-label-row.dragging {
+  opacity: 0.45;
+}
+
+.account-label-row.drag-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.account-label-row.drag-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .account-label-empty {
   padding: 4px 8px 7px;
   color: var(--faint);
