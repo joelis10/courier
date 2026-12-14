@@ -1,4 +1,4 @@
-import { brandMark, icon } from "./icons.js";
+import { brandMark, icon, LABEL_ICONS } from "./icons.js";
 import {
   EMAIL_THEMES,
   clearImageAllowances,
@@ -88,6 +88,21 @@ const ACCOUNT_COLORS = [
   { value: "#755E8F", name: "Plum" },
   { value: "#8A6B2E", name: "Ochre" },
   { value: "#546E91", name: "Slate" },
+];
+
+const LABEL_COLORS = [
+  { value: "#4A86E8", name: "Blue" },
+  { value: "#16A766", name: "Green" },
+  { value: "#FB4C2F", name: "Red" },
+  { value: "#FFAD47", name: "Orange" },
+  { value: "#A479E2", name: "Purple" },
+  { value: "#F691B3", name: "Pink" },
+  { value: "#2DA2BB", name: "Teal" },
+  { value: "#666666", name: "Grey" },
+  { value: "#FAD165", name: "Yellow" },
+  { value: "#8A1C0A", name: "Dark red" },
+  { value: "#0B804B", name: "Dark green" },
+  { value: "#41236D", name: "Indigo" },
 ];
 
 const DARK_THEMES = new Set(["graphite", "midnight"]);
@@ -180,6 +195,8 @@ const state = {
   viewTotal: 0,
   viewEditor: null,
   viewEditorKeyHandler: null,
+  labelEditor: null,
+  labelEditorKeyHandler: null,
   expandedAccounts: new Set(["all"]),
   expandedLabelLists: new Set(),
   accountFilter: null,
@@ -469,6 +486,8 @@ function accountLabelsHtml(accountId, labels) {
       const color = /^#[0-9a-f]{6}$/i.test(bucket.color || label.color || "")
         ? bucket.color || label.color
         : "";
+      const iconName = bucket.icon || label.icon || "tag";
+      const labelId = key === "all" ? "" : label.ids?.[accountId] || "";
       const active =
         !state.viewId &&
         state.labelName &&
@@ -480,11 +499,11 @@ function accountLabelsHtml(accountId, labels) {
         active ? "active" : ""
       }" data-action="label" data-label="${esc(label.name)}" data-label-account="${esc(
         key
-      )}" title="${esc(label.name)}${unread ? `, ${unread} unread` : ""}" ${
-        active ? 'aria-current="page"' : ""
-      }>
+      )}" data-label-id="${esc(labelId)}" title="${esc(label.name)}${
+        unread ? `, ${unread} unread` : ""
+      }" ${active ? 'aria-current="page"' : ""}>
         <span class="folder-icon label-icon" style="${color ? `color:${color}` : ""}">${icon(
-          "tag",
+          iconName,
           15
         )}</span>
         <span class="folder-label">${esc(label.name)}</span>
@@ -541,10 +560,11 @@ function threadLabelBadges(thread) {
     const bucket = label.accounts && label.accounts[accountId];
     const color =
       (bucket && bucket.color) || label.color || state.prefs.accent;
+    const iconName = (bucket && bucket.icon) || label.icon || "tag";
     badges.push(
       `<span class="label-badge" style="${esc(badgeStyle(color))}" title="${esc(
         label.name
-      )}">${esc(label.name)}</span>`
+      )}">${icon(iconName, 11)}<span>${esc(label.name)}</span></span>`
     );
     if (badges.length >= 2) break;
   }
@@ -6349,6 +6369,227 @@ function closeViewEditor() {
   }
 }
 
+function labelColorSwatch(color, name, selectedColor) {
+  const selected =
+    color.toLowerCase() === String(selectedColor).toLowerCase();
+  return `<button type="button" class="accent-swatch label-color-swatch ${
+    selected ? "selected" : ""
+  }" style="background:${color}" data-action="label-color" data-color="${color}" aria-label="${name}" title="${name}" aria-pressed="${selected}"></button>`;
+}
+
+function labelIconOption(entry, selected) {
+  return `<button type="button" class="label-icon-option ${
+    entry.id === selected ? "selected" : ""
+  }" data-action="label-icon" data-icon="${entry.id}" aria-label="${
+    entry.name
+  }" title="${entry.name}" aria-pressed="${
+    entry.id === selected ? "true" : "false"
+  }">${icon(entry.id, 17)}</button>`;
+}
+
+function labelEditorData(accountId, labelId) {
+  const label = (state.labels || []).find(
+    (item) => item.ids && item.ids[accountId] === labelId
+  );
+  const bucket =
+    (label && label.accounts && label.accounts[accountId]) || {};
+  return {
+    label,
+    name: label ? label.name : "",
+    color: bucket.color || (label && label.color) || "",
+    icon: bucket.icon || (label && label.icon) || "tag",
+  };
+}
+
+function openLabelEditor(accountId, labelId = "") {
+  const account = accountFor(accountId);
+  if (!account) return;
+  const data = labelId
+    ? labelEditorData(accountId, labelId)
+    : { name: "", color: account.color, icon: "tag" };
+  if (labelId && !data.label) return;
+  closeViewEditor();
+  closeLabelEditor();
+  const root = $("#modal-root");
+  if (!root) return;
+  const color = /^#[0-9a-f]{6}$/i.test(data.color || "")
+    ? data.color
+    : account.color || "#4A86E8";
+  const iconName =
+    LABEL_ICONS.some((entry) => entry.id === data.icon) ? data.icon : "tag";
+  state.labelEditor = {
+    accountId,
+    labelId,
+    oldName: data.name,
+    icon: iconName,
+  };
+  state.modalOpen = true;
+  root.hidden = false;
+  root.innerHTML = `<div class="modal-backdrop" data-action="label-cancel"></div>
+    <div class="modal-sheet label-modal" role="dialog" aria-modal="true" aria-labelledby="label-editor-title">
+      <h2 class="modal-title" id="label-editor-title">${
+        labelId ? "Edit label" : "Create label"
+      }</h2>
+      <p class="modal-text">${esc(
+        account.email
+      )}. Labels are stored in Gmail.</p>
+      <div class="view-field">
+        <label for="label-name-input">Name</label>
+        <input id="label-name-input" class="view-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(
+          data.name
+        )}" placeholder="Newsletters">
+      </div>
+      <div class="field-grid label-colour-field">
+        <label>Colour</label>
+        <div class="theme-swatches label-colors">
+          ${LABEL_COLORS.map((entry) =>
+            labelColorSwatch(entry.value, entry.name, color)
+          ).join("")}
+          <label class="custom-color" style="--swatch:${esc(
+            color
+          )}" title="Custom colour">
+            <input id="label-color-input" type="color" value="${esc(
+              color
+            )}" aria-label="Custom label colour">
+            <span class="custom-color-ring" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+      <div class="field-grid">
+        <label>Icon</label>
+        <div class="label-icon-grid">
+          ${LABEL_ICONS.map((entry) =>
+            labelIconOption(entry, iconName)
+          ).join("")}
+        </div>
+      </div>
+      <p class="settings-note">Gmail uses the nearest colour from its label palette. Gmail has no label icons; the exact colour and icon stay in Courier.</p>
+      <p class="view-error" id="label-editor-error" aria-live="polite"></p>
+      <div class="modal-actions">
+        <span class="toolbar-spacer"></span>
+        <button class="btn" data-action="label-cancel">Cancel</button>
+        <button class="btn accent" data-action="label-save">Save</button>
+      </div>
+    </div>`;
+  $("#label-color-input")?.addEventListener("input", () =>
+    selectLabelColor($("#label-color-input")?.value || "")
+  );
+  const keyHandler = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeLabelEditor();
+    }
+  };
+  state.labelEditorKeyHandler = keyHandler;
+  document.addEventListener("keydown", keyHandler, true);
+  $("#label-name-input")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void saveLabelEditor();
+    }
+  });
+  window.setTimeout(() => $("#label-name-input")?.focus(), 20);
+}
+
+function closeLabelEditor() {
+  if (state.labelEditorKeyHandler) {
+    document.removeEventListener(
+      "keydown",
+      state.labelEditorKeyHandler,
+      true
+    );
+  }
+  state.labelEditorKeyHandler = null;
+  state.labelEditor = null;
+  state.modalOpen = false;
+  const root = $("#modal-root");
+  if (root) {
+    root.hidden = true;
+    root.innerHTML = "";
+  }
+}
+
+function selectLabelColor(color) {
+  const input = $("#label-color-input");
+  if (input) input.value = color;
+  const value = String(color || "").toLowerCase();
+  for (const button of $$("#modal-root .label-color-swatch")) {
+    const selected =
+      (button.dataset.color || "").toLowerCase() === value;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+  }
+}
+
+function selectLabelIcon(name) {
+  if (
+    !state.labelEditor ||
+    !LABEL_ICONS.some((entry) => entry.id === name)
+  ) {
+    return;
+  }
+  state.labelEditor.icon = name;
+  for (const button of $$("#modal-root .label-icon-option")) {
+    const selected = button.dataset.icon === name;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+  }
+}
+
+async function saveLabelEditor() {
+  const editor = state.labelEditor;
+  if (!editor) return;
+  const errorHost = $("#label-editor-error");
+  const name = ($("#label-name-input")?.value || "").trim();
+  if (!name) {
+    if (errorHost) errorHost.textContent = "Name the label.";
+    return;
+  }
+  const color = ($("#label-color-input")?.value || "").trim();
+  if (!/^#[0-9a-f]{6}$/i.test(color)) {
+    if (errorHost) errorHost.textContent = "Choose a colour.";
+    return;
+  }
+  try {
+    const data = await api(
+      editor.labelId ? "/api/labels/update" : "/api/labels/create",
+      {
+        method: "POST",
+        body: {
+          account: editor.accountId,
+          id: editor.labelId || "",
+          name,
+          color,
+          icon: editor.icon || "tag",
+        },
+      }
+    );
+    state.labels = data.state.labels || state.labels;
+    state.accounts = data.state.accounts || state.accounts;
+    state.counts = data.state.counts || state.counts;
+    const savedName = data.label?.name || name;
+    const renameSelected =
+      editor.labelId &&
+      state.labelName &&
+      state.labelName.toLowerCase() === editor.oldName.toLowerCase() &&
+      (!state.accountFilter || state.accountFilter === editor.accountId);
+    closeLabelEditor();
+    state.expandedAccounts.add(editor.accountId);
+    state.expandedLabelLists.add(editor.accountId);
+    if (renameSelected) state.labelName = savedName;
+    renderSidebar();
+    if (renameSelected) {
+      await loadThreads({ quiet: true });
+    } else {
+      renderList();
+    }
+    toast(editor.labelId ? "Label updated" : "Label created");
+  } catch (error) {
+    if (errorHost) errorHost.textContent = error.message;
+  }
+}
+
 function splitViewList(value) {
   return String(value || "")
     .split(/[,;\n]+/)
@@ -8011,6 +8252,12 @@ function openAccountContextMenu(account, x, y) {
       icon: "plus",
       attrs: `data-account="${esc(account.id)}"`,
     },
+    {
+      label: "Create label",
+      action: "label-create",
+      icon: "tag",
+      attrs: `data-account="${esc(account.id)}"`,
+    },
     active
       ? { label: "Show all accounts", action: "all-accounts", icon: "layers" }
       : {
@@ -8022,6 +8269,18 @@ function openAccountContextMenu(account, x, y) {
   ];
   items.push({ label: "Reconnect", action: "oauth-connect", icon: "refresh" });
   openMenuAt(x, y, items);
+}
+
+function openLabelContextMenu(accountId, labelId, x, y) {
+  if (!accountId || !labelId) return;
+  openMenuAt(x, y, [
+    {
+      label: "Edit label",
+      action: "label-edit",
+      icon: "settings",
+      attrs: `data-account="${esc(accountId)}" data-label-id="${esc(labelId)}"`,
+    },
+  ]);
 }
 
 async function copyText(value) {
@@ -9558,6 +9817,27 @@ async function handleAction(element, event) {
     case "view-save":
       await saveViewEditor();
       return;
+    case "label-create":
+      openLabelEditor(element.dataset.account);
+      return;
+    case "label-edit":
+      openLabelEditor(
+        element.dataset.account,
+        element.dataset.labelId || ""
+      );
+      return;
+    case "label-color":
+      selectLabelColor(element.dataset.color || "");
+      return;
+    case "label-icon":
+      selectLabelIcon(element.dataset.icon || "");
+      return;
+    case "label-cancel":
+      closeLabelEditor();
+      return;
+    case "label-save":
+      await saveLabelEditor();
+      return;
     case "toggle-account-labels": {
       const key = element.dataset.account;
       if (!key) return;
@@ -10304,6 +10584,23 @@ function bindEvents() {
       event.preventDefault();
       openViewContextMenu(
         viewById(viewRow.dataset.view),
+        event.clientX,
+        event.clientY
+      );
+      return;
+    }
+    const labelRow = target.closest?.(
+      ".account-label-row[data-label-account]"
+    );
+    if (
+      labelRow &&
+      labelRow.dataset.labelAccount !== "all" &&
+      labelRow.dataset.labelId
+    ) {
+      event.preventDefault();
+      openLabelContextMenu(
+        labelRow.dataset.labelAccount,
+        labelRow.dataset.labelId,
         event.clientX,
         event.clientY
       );

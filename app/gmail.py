@@ -47,6 +47,148 @@ REAUTH_REFRESH_ERRORS = {
     "unauthorized_client",
 }
 
+GMAIL_LABEL_COLORS = (
+    "#000000",
+    "#434343",
+    "#666666",
+    "#999999",
+    "#cccccc",
+    "#efefef",
+    "#f3f3f3",
+    "#ffffff",
+    "#fb4c2f",
+    "#ffad47",
+    "#fad165",
+    "#16a766",
+    "#43d692",
+    "#4a86e8",
+    "#a479e2",
+    "#f691b3",
+    "#f6c5be",
+    "#ffe6c7",
+    "#fef1d1",
+    "#b9e4d0",
+    "#c6f3de",
+    "#c9daf8",
+    "#e4d7f5",
+    "#fcdee8",
+    "#efa093",
+    "#ffd6a2",
+    "#fce8b3",
+    "#89d3b2",
+    "#a0eac9",
+    "#a4c2f4",
+    "#d0bcf1",
+    "#fbc8d9",
+    "#e66550",
+    "#ffbc6b",
+    "#fcda83",
+    "#44b984",
+    "#68dfa9",
+    "#6d9eeb",
+    "#b694e8",
+    "#f7a7c0",
+    "#cc3a21",
+    "#eaa041",
+    "#f2c960",
+    "#149e60",
+    "#3dc789",
+    "#3c78d8",
+    "#8e63ce",
+    "#e07798",
+    "#ac2b16",
+    "#cf8933",
+    "#d5ae49",
+    "#0b804b",
+    "#2a9c68",
+    "#285bac",
+    "#653e9b",
+    "#b65775",
+    "#822111",
+    "#a46a21",
+    "#aa8831",
+    "#076239",
+    "#1a764d",
+    "#1c4587",
+    "#41236d",
+    "#83334c",
+    "#464646",
+    "#e7e7e7",
+    "#0d3472",
+    "#b6cff5",
+    "#0d3b44",
+    "#98d7e4",
+    "#3d188e",
+    "#e3d7ff",
+    "#711a36",
+    "#fbd3e0",
+    "#8a1c0a",
+    "#f2b2a8",
+    "#7a2e0b",
+    "#ffc8af",
+    "#7a4706",
+    "#ffdeb5",
+    "#594c05",
+    "#fbe983",
+    "#684e07",
+    "#fdedc1",
+    "#0b4f30",
+    "#b3efd3",
+    "#04502e",
+    "#a2dcc1",
+    "#c2c2c2",
+    "#4986e7",
+    "#2da2bb",
+    "#b99aff",
+    "#994a64",
+    "#f691b2",
+    "#ff7537",
+    "#ffad46",
+    "#662e37",
+    "#ebdbde",
+    "#cca6ac",
+    "#094228",
+    "#42d692",
+    "#16a765",
+)
+
+
+def _hex_channels(value: str) -> tuple[int, int, int] | None:
+    text = str(value or "").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+        return None
+    return tuple(int(text[index : index + 2], 16) for index in (1, 3, 5))
+
+
+def nearest_label_color(value: str) -> str | None:
+    """Return the closest colour Gmail accepts for a label."""
+    channels = _hex_channels(value)
+    if not channels:
+        return None
+    return min(
+        GMAIL_LABEL_COLORS,
+        key=lambda color: sum(
+            (left - right) ** 2
+            for left, right in zip(channels, _hex_channels(color) or (0, 0, 0))
+        ),
+    )
+
+
+def label_color_payload(value: str) -> dict[str, str] | None:
+    """Build the Gmail label color object, or None for an invalid colour."""
+    background = nearest_label_color(value)
+    if not background:
+        return None
+    channels = _hex_channels(background)
+    if not channels:
+        return None
+    red, green, blue = channels
+    luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+    return {
+        "backgroundColor": background,
+        "textColor": "#000000" if luminance > 0.58 else "#ffffff",
+    }
+
 
 def refresh_failure(detail: dict[str, Any], status: int) -> tuple[bool, str]:
     """Return whether a token endpoint failure needs a fresh sign-in, and its text."""
@@ -648,6 +790,41 @@ class GmailClient:
     def labels(self, account_id: str) -> list[dict[str, Any]]:
         response = self.api(account_id, "GET", "labels")
         return response.get("labels") or []
+
+    def create_label(
+        self,
+        account_id: str,
+        name: str,
+        color: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "name": name,
+            "labelListVisibility": "labelShow",
+            "messageListVisibility": "show",
+        }
+        if color:
+            payload["color"] = color
+        return self.api(account_id, "POST", "labels", payload=payload)
+
+    def patch_label(
+        self,
+        account_id: str,
+        label_id: str,
+        *,
+        name: str | None = None,
+        color: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if name is not None:
+            payload["name"] = name
+        if color:
+            payload["color"] = color
+        return self.api(
+            account_id,
+            "PATCH",
+            f"labels/{urllib.parse.quote(label_id, safe='')}",
+            payload=payload,
+        )
 
     def list_thread_ids(
         self,

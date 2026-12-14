@@ -161,6 +161,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   paint already has the saved appearance. Do not reintroduce `boot.js`.
 - User labels are fetched from Gmail every 5 minutes during sync and stored in `labels`;
   only `type: user` labels are kept. The UI merges same-named labels across accounts.
+- Courier creates and edits labels with Gmail `users.labels.create` and `users.labels.patch`.
+  Gmail accepts only its fixed label colour palette, so Courier sends the nearest allowed
+  colour while keeping the exact chosen display colour and icon locally
+  (`labels.local_color`, `labels.icon`). Gmail has no label icons; the editor note makes the
+  local-only icon and colour behaviour explicit. `replace_labels` preserves both fields
+  across Gmail refreshes.
 - Older mail is fetched a page at a time through `/api/threads/older`, which holds Gmail
   page tokens per account and folder or label. Local lists page with `limit`/`offset`
   and report `has_more`.
@@ -308,12 +314,16 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   clears the label and shows that account's folder. Label summaries include labels with
   zero synced threads so accounts with older or unsynced labels still show them; selecting
   one fetches its threads from Gmail. Keep sidebar and list counts scoped to the account.
+  Right-click an account for **Create label** and a label row for **Edit label**. The editor
+  changes the Gmail name and colour plus the local icon; label rows and thread chips use the
+  selected icon.
 - Switching accounts collapses the previously active account and expands the new one,
   including All accounts. Chevron expansion is independent of the current filter.
 - Account badges are omitted while `accountFilter` is set; they return in the merged view.
   Label chips do not disappear in that case.
 - Schema v7 adds the `views` table and `accounts.default_view_id`. Schema v8 adds
-  `accounts.signature_enabled` and `accounts.signature_html`.
+  `accounts.signature_enabled` and `accounts.signature_html`. Schema v9 adds
+  `labels.local_color` and `labels.icon`.
 - Account signatures live on the account, not in UI preferences. The account editor has a
   **Signature** toggle that reveals **Signature editor**. Its wide modal is titled
   **Signature editor for [email]**, is capped at 80vh, and explains that the signature is
@@ -784,9 +794,10 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 56 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+The 59 tests cover thread metadata extraction, plain-text fallback, inline/attachment
 parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates,
-account metadata, refresh intervals, user-label merging and label paging, folder paging,
+account metadata, refresh intervals, user-label merging and label paging, Gmail label
+colour mapping, label API payloads, and local icon/colour preservation, folder paging,
 older-page fetching with Gmail page tokens, notification default actions, archived-mail
 filtering, self-sent filtering, outgoing-name and ID-token fallbacks, AI signature/quote
 cleaning, AI, Google-setup, and forwarded-order preference defaults, AI notification
@@ -797,7 +808,8 @@ aggregation, account signature storage, and a full sync plus lazy thread load us
 Gmail client. UI smoke tests
 cover custom account names/colours, the four badge and label positions, wide/full reader
 widths, header clicks, entity decoding, summary scope and scroll containment, labels/Show
-more, custom view creation/filtering/default view, draft filtering/no empty reply drafts,
+more, label creation/editing with local colour and icon, custom view creation/filtering/
+default view, draft filtering/no empty reply drafts,
 the draft trash confirmation, reply recipient name preservation/contact enrichment, the
 composer attachment shelf and its View/Delete actions, the attachment-mention prompt,
 Settings navigation, the six-step Google setup modal, client JSON import and replacement

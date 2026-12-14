@@ -23,7 +23,8 @@ Chromium, no Electron, no Node runtime, and no calendar.
 ## What it does
 
 - Merges any number of Gmail accounts into one inbox, with per-account colours, badges,
-  labels, and custom views.
+  labels, custom views, and Gmail label creation/editing with custom colours and
+  Courier-local icons.
 - Reads, searches, archives, stars, labels, and trashes mail without leaving the desktop.
 - Sends replies, reply-alls, forwards, and new messages with attachments and inline images.
 - Saves drafts to Gmail while you type and restores them with recipients and attachments.

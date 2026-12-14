@@ -48,6 +48,21 @@ const ICONS = {
   zoomOut: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>',
 };
 
+export const LABEL_ICONS = [
+  { id: "tag", name: "Tag" },
+  { id: "star", name: "Star" },
+  { id: "mail", name: "Mail" },
+  { id: "archive", name: "Archive" },
+  { id: "image", name: "Image" },
+  { id: "link", name: "Link" },
+  { id: "layers", name: "Layers" },
+  { id: "check", name: "Check" },
+  { id: "summary", name: "Note" },
+  { id: "eye", name: "Eye" },
+  { id: "settings", name: "Settings" },
+  { id: "warning", name: "Warning" },
+];
+
 export function icon(name, size = 18, className = "") {
   const body = ICONS[name] || ICONS.mail;
   const cls = className ? ` ${className}` : "";

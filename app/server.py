@@ -23,7 +23,13 @@ from typing import Any
 
 from . import APP_VERSION
 from .ai import AIClient, AIError, message_messages, thread_messages
-from .gmail import AuthError, GmailClient, GmailError, parse_message
+from .gmail import (
+    AuthError,
+    GmailClient,
+    GmailError,
+    label_color_payload,
+    parse_message,
+)
 from .store import FOLDERS, Store
 from .sync import SyncManager
 from .updater import (
@@ -506,7 +512,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         except ApiError as exc:
             self._error(exc.message, exc.status)
         except GmailError as exc:
-            self._error(exc.message, exc.status if exc.status in (400, 401, 403, 404) else 502)
+            self._error(exc.message, exc.status if exc.status in (400, 401, 403, 404, 409) else 502)
         except AIError as exc:
             self._error(exc.message, exc.status)
         except Exception as exc:  # pragma: no cover - defensive
@@ -546,6 +552,12 @@ class ApiHandler(BaseHTTPRequestHandler):
                     return
                 if url.path == "/api/views/delete":
                     self._delete_view(payload)
+                    return
+                if url.path == "/api/labels/create":
+                    self._create_label(payload)
+                    return
+                if url.path == "/api/labels/update":
+                    self._update_label(payload)
                     return
                 if url.path == "/api/open-attachment":
                     self._open_attachment(payload)
@@ -628,7 +640,7 @@ class ApiHandler(BaseHTTPRequestHandler):
         except AuthError as exc:
             self._error(exc.message, 401)
         except GmailError as exc:
-            self._error(exc.message, exc.status if exc.status in (400, 401, 403, 404) else 502)
+            self._error(exc.message, exc.status if exc.status in (400, 401, 403, 404, 409) else 502)
         except AIError as exc:
             self._error(exc.message, exc.status)
         except Exception as exc:  # pragma: no cover - defensive
@@ -1540,6 +1552,105 @@ class ApiHandler(BaseHTTPRequestHandler):
             account_id, name, filters, view_id=view_id
         )
         self._send_json({"view": view, "state": self.app.state()})
+
+    def _label_name(self, payload: dict[str, Any]) -> str:
+        name = re.sub(r"[\x00-\x1f\x7f]", "", str(payload.get("name") or ""))
+        name = re.sub(r"\s+", " ", name).strip()
+        if not name:
+            raise ApiError("Name the label.")
+        if len(name) > 80:
+            raise ApiError("Label names are limited to 80 characters.")
+        return name
+
+    def _label_icon(self, payload: dict[str, Any]) -> str:
+        icon = re.sub(r"[^a-z0-9_-]", "", str(payload.get("icon") or "").lower())
+        return icon[:30] or "tag"
+
+    def _label_color(
+        self, payload: dict[str, Any], fallback: str | None = None
+    ) -> tuple[str, dict[str, str]]:
+        value = str(payload.get("color") or fallback or "").strip()
+        color = label_color_payload(value)
+        if not color:
+            raise ApiError("Choose a valid label colour.")
+        return (value.upper(), color)
+
+    @staticmethod
+    def _label_public(row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "color": row["local_color"] or row["color"] or "",
+            "gmail_color": row["color"] or "",
+            "icon": row["icon"] or "tag",
+        }
+
+    def _create_label(self, payload: dict[str, Any]) -> None:
+        account_id = str(payload.get("account") or "")
+        if not self.app.store.get_account(account_id):
+            raise ApiError("Account not found.", 404)
+        name = self._label_name(payload)
+        icon = self._label_icon(payload)
+        display, color = self._label_color(payload, "#4A86E8")
+        result = self.app.gmail.create_label(account_id, name, color)
+        label_id = str(result.get("id") or "")
+        if not label_id:
+            raise ApiError("Gmail did not return the new label.", 502)
+        saved_color = (
+            (result.get("color") or {}).get("backgroundColor")
+            if isinstance(result.get("color"), dict)
+            else ""
+        ) or color["backgroundColor"]
+        saved_color = str(saved_color).upper()
+        local_color = display if display != saved_color else None
+        self.app.store.upsert_label(
+            account_id,
+            label_id,
+            name=str(result.get("name") or name),
+            color=saved_color,
+            icon=icon,
+            local_color=local_color,
+        )
+        saved = self.app.store.get_label(account_id, label_id)
+        self._send_json({
+            "label": self._label_public(saved) if saved else None,
+            "state": self.app.state(),
+        })
+
+    def _update_label(self, payload: dict[str, Any]) -> None:
+        account_id = str(payload.get("account") or "")
+        label_id = str(payload.get("id") or "")
+        existing = self.app.store.get_label(account_id, label_id)
+        if not existing:
+            raise ApiError("Label not found.", 404)
+        name = self._label_name(payload)
+        icon = self._label_icon(payload)
+        display, color = self._label_color(
+            payload, existing["local_color"] or existing["color"]
+        )
+        result = self.app.gmail.patch_label(
+            account_id, label_id, name=name, color=color
+        )
+        saved_color = (
+            (result.get("color") or {}).get("backgroundColor")
+            if isinstance(result.get("color"), dict)
+            else ""
+        ) or color["backgroundColor"]
+        saved_color = str(saved_color).upper()
+        local_color = display if display != saved_color else None
+        self.app.store.upsert_label(
+            account_id,
+            label_id,
+            name=str(result.get("name") or name),
+            color=saved_color,
+            icon=icon,
+            local_color=local_color,
+        )
+        saved = self.app.store.get_label(account_id, label_id)
+        self._send_json({
+            "label": self._label_public(saved) if saved else None,
+            "state": self.app.state(),
+        })
 
     def _delete_view(self, payload: dict[str, Any]) -> None:
         try:

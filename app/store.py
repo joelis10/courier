@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 FOLDERS = ("inbox", "starred", "sent", "drafts", "spam", "trash", "archive")
 FOLDER_LABELS = {
@@ -134,6 +134,8 @@ class Store:
                 id TEXT NOT NULL,
                 name TEXT NOT NULL,
                 color TEXT,
+                icon TEXT,
+                local_color TEXT,
                 PRIMARY KEY (account_id, id)
             );
             CREATE INDEX IF NOT EXISTS labels_name ON labels(lower(name));
@@ -180,6 +182,13 @@ class Store:
         }
         if "last_from_email" not in thread_columns:
             self.conn.execute("ALTER TABLE threads ADD COLUMN last_from_email TEXT")
+        label_columns = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(labels)")
+        }
+        if "icon" not in label_columns:
+            self.conn.execute("ALTER TABLE labels ADD COLUMN icon TEXT")
+        if "local_color" not in label_columns:
+            self.conn.execute("ALTER TABLE labels ADD COLUMN local_color TEXT")
         self.conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         self.conn.commit()
 
@@ -991,26 +1000,90 @@ class Store:
 
     def replace_labels(self, account_id: str, labels: list[dict[str, Any]]) -> None:
         with self.lock:
-            self.conn.execute("DELETE FROM labels WHERE account_id=?", (account_id,))
+            existing = {
+                row["id"]: row
+                for row in self.conn.execute(
+                    "SELECT id,icon,local_color FROM labels WHERE account_id=?",
+                    (account_id,),
+                )
+            }
+            keep: list[str] = []
             for label in labels:
                 label_id = str(label.get("id") or "")
                 name = str(label.get("name") or "").strip()
                 if not label_id or not name:
                     continue
-                color = (label.get("color") or {}).get("backgroundColor") if isinstance(label.get("color"), dict) else None
+                color = (
+                    (label.get("color") or {}).get("backgroundColor")
+                    if isinstance(label.get("color"), dict)
+                    else None
+                )
                 if color and not isinstance(color, str):
                     color = None
+                old = existing.get(label_id)
+                icon = old["icon"] if old else None
+                local_color = old["local_color"] if old else None
                 self.conn.execute(
-                    "INSERT INTO labels(account_id,id,name,color) VALUES(?,?,?,?) "
+                    "INSERT INTO labels("
+                    "account_id,id,name,color,icon,local_color"
+                    ") VALUES(?,?,?,?,?,?) "
                     "ON CONFLICT(account_id,id) DO UPDATE SET "
-                    "name=excluded.name,color=excluded.color",
-                    (account_id, label_id, name, color),
+                    "name=excluded.name,color=excluded.color,"
+                    "icon=excluded.icon,local_color=excluded.local_color",
+                    (
+                        account_id,
+                        label_id,
+                        name,
+                        color,
+                        icon,
+                        local_color,
+                    ),
+                )
+                keep.append(label_id)
+            if keep:
+                placeholders = ",".join("?" for _ in keep)
+                self.conn.execute(
+                    "DELETE FROM labels WHERE account_id=? "
+                    f"AND id NOT IN ({placeholders})",
+                    (account_id, *keep),
+                )
+            else:
+                self.conn.execute(
+                    "DELETE FROM labels WHERE account_id=?", (account_id,)
                 )
             self.conn.commit()
 
     def labels(self) -> list[sqlite3.Row]:
         return self._rows(
-            "SELECT account_id,id,name,color FROM labels ORDER BY lower(name), name"
+            "SELECT account_id,id,name,color,icon,local_color "
+            "FROM labels ORDER BY lower(name), name"
+        )
+
+    def get_label(self, account_id: str, label_id: str) -> sqlite3.Row | None:
+        return self._row(
+            "SELECT account_id,id,name,color,icon,local_color "
+            "FROM labels WHERE account_id=? AND id=?",
+            (account_id, label_id),
+        )
+
+    def upsert_label(
+        self,
+        account_id: str,
+        label_id: str,
+        *,
+        name: str,
+        color: str | None,
+        icon: str | None = None,
+        local_color: str | None = None,
+    ) -> None:
+        self._write(
+            "INSERT INTO labels("
+            "account_id,id,name,color,icon,local_color"
+            ") VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(account_id,id) DO UPDATE SET "
+            "name=excluded.name,color=excluded.color,"
+            "icon=excluded.icon,local_color=excluded.local_color",
+            (account_id, label_id, name, color, icon, local_color),
         )
 
     def label_summary(self) -> list[dict[str, Any]]:
@@ -1018,16 +1091,20 @@ class Store:
         by_account: dict[str, dict[str, dict[str, Any]]] = {}
         merged: dict[str, dict[str, Any]] = {}
         for row in label_rows:
+            display_color = row["local_color"] or row["color"]
+            icon = row["icon"] or ""
             by_account.setdefault(row["account_id"], {})[row["id"]] = {
                 "name": row["name"],
-                "color": row["color"],
+                "color": display_color,
+                "icon": icon,
             }
             key = row["name"].lower()
             item = merged.setdefault(
                 key,
                 {
                     "name": row["name"],
-                    "color": row["color"],
+                    "color": display_color,
+                    "icon": icon,
                     "total": 0,
                     "unread": 0,
                     "accounts": {},
@@ -1037,12 +1114,21 @@ class Store:
             item["ids"].setdefault(row["account_id"], row["id"])
             bucket = item["accounts"].setdefault(
                 row["account_id"],
-                {"total": 0, "unread": 0, "color": row["color"]},
+                {
+                    "total": 0,
+                    "unread": 0,
+                    "color": display_color,
+                    "icon": icon,
+                },
             )
-            if not bucket["color"] and row["color"]:
-                bucket["color"] = row["color"]
-            if not item["color"] and row["color"]:
-                item["color"] = row["color"]
+            if not bucket["color"] and display_color:
+                bucket["color"] = display_color
+            if not bucket["icon"] and icon:
+                bucket["icon"] = icon
+            if not item["color"] and display_color:
+                item["color"] = display_color
+            if not item["icon"] and icon:
+                item["icon"] = icon
 
         for thread in self.all_thread_summaries():
             labels = set(thread["labels"])
@@ -1066,7 +1152,12 @@ class Store:
                     item["unread"] += 1
                 bucket = item["accounts"].setdefault(
                     thread["account_id"],
-                    {"total": 0, "unread": 0, "color": label["color"]},
+                    {
+                        "total": 0,
+                        "unread": 0,
+                        "color": label["color"],
+                        "icon": label["icon"],
+                    },
                 )
                 bucket["total"] += 1
                 if thread["unread"]:

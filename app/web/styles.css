@@ -1484,6 +1484,18 @@ a {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
+.label-badge .icon {
+  flex: none;
+  margin-right: 3px;
+}
+
+.label-badge > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .row-subject {
   flex: 1;
   min-width: 0;
@@ -4286,6 +4298,50 @@ code {
   width: min(660px, calc(100vw - 36px));
   max-height: min(780px, calc(100vh - 48px));
   overflow-y: auto;
+}
+
+.label-modal {
+  width: min(460px, calc(100vw - 36px));
+  max-height: min(720px, calc(100vh - 48px));
+  overflow-y: auto;
+}
+
+.label-colors {
+  gap: 7px;
+}
+
+.label-icon-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.label-icon-option {
+  width: 31px;
+  height: 31px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--field);
+  color: var(--text-2);
+}
+
+.label-icon-option:hover {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.label-icon-option.selected {
+  border-color: rgba(var(--accent-rgb), 0.65);
+  background: rgba(var(--accent-rgb), 0.13);
+  color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 var(--highlight);
+}
+
+.label-icon-option .icon {
+  width: 17px;
+  height: 17px;
 }
 
 .view-field {

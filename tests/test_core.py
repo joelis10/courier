@@ -17,9 +17,12 @@ from app.ai import _strip_thinking, clean_email_body
 from app.notifications import NotificationMonitor
 from app.server import _clean_ui_prefs, _outgoing_name
 from app.gmail import (
+    GMAIL_LABEL_COLORS,
     GmailClient,
     build_mime,
     build_thread_summary,
+    label_color_payload,
+    nearest_label_color,
     parse_thread_full,
     refresh_failure,
 )
@@ -217,6 +220,60 @@ class GmailParsingTests(unittest.TestCase):
         needs, message = refresh_failure({"error": "invalid_request"}, 400)
         self.assertFalse(needs)
         self.assertEqual(message, "invalid_request")
+
+    def test_label_colors_map_to_the_gmail_palette(self):
+        self.assertEqual(nearest_label_color("#4a86e8"), "#4a86e8")
+        self.assertEqual(nearest_label_color("#4A86E8"), "#4a86e8")
+        self.assertIsNone(nearest_label_color("not a colour"))
+        payload = label_color_payload("#123456")
+        self.assertIsNotNone(payload)
+        self.assertIn(payload["backgroundColor"], GMAIL_LABEL_COLORS)
+        self.assertIn(payload["textColor"], {"#000000", "#ffffff"})
+        self.assertIsNone(label_color_payload("nope"))
+
+
+class GmailLabelTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "labels.db")
+        self.client = GmailClient(self.store)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_label_create_and_patch_payloads(self):
+        color = {
+            "backgroundColor": "#16a766",
+            "textColor": "#ffffff",
+        }
+        with mock.patch.object(
+            GmailClient, "api", return_value={"id": "Label_1"}
+        ) as request:
+            self.client.create_label("a1", "News", color)
+        request.assert_called_once_with(
+            "a1",
+            "POST",
+            "labels",
+            payload={
+                "name": "News",
+                "labelListVisibility": "labelShow",
+                "messageListVisibility": "show",
+                "color": color,
+            },
+        )
+        with mock.patch.object(
+            GmailClient, "api", return_value={"id": "Label/1"}
+        ) as request:
+            self.client.patch_label(
+                "a1", "Label/1", name="News renamed", color=color
+            )
+        request.assert_called_once_with(
+            "a1",
+            "PATCH",
+            "labels/Label%2F1",
+            payload={"name": "News renamed", "color": color},
+        )
 
 
 class MimeTests(unittest.TestCase):
@@ -422,6 +479,15 @@ class MigrationTests(unittest.TestCase):
                 );
                 INSERT INTO accounts(id,email,name,color,created_at)
                 VALUES('old','old@example.com','Old','#3E6FA8',1);
+                CREATE TABLE labels (
+                    account_id TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    color TEXT,
+                    PRIMARY KEY (account_id, id)
+                );
+                INSERT INTO labels(account_id,id,name,color)
+                VALUES('old','Label_old','Old label','#4A86E8');
                 """
             )
             conn.commit()
@@ -436,6 +502,12 @@ class MigrationTests(unittest.TestCase):
                 self.assertIsNone(row["default_view_id"])
                 self.assertIn("signature_enabled", row.keys())
                 self.assertIn("signature_html", row.keys())
+                label = store.get_label("old", "Label_old")
+                self.assertIsNotNone(label)
+                self.assertIn("icon", label.keys())
+                self.assertIn("local_color", label.keys())
+                self.assertIsNone(label["icon"])
+                self.assertIsNone(label["local_color"])
                 self.assertEqual(store.views(), [])
             finally:
                 store.close()
@@ -929,16 +1001,36 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             summary["Work"]["accounts"],
             {
-                "a1": {"total": 1, "unread": 1, "color": "#3E6FA8"},
-                "a2": {"total": 1, "unread": 0, "color": "#3E6FA8"},
+                "a1": {
+                    "total": 1,
+                    "unread": 1,
+                    "color": "#3E6FA8",
+                    "icon": "",
+                },
+                "a2": {
+                    "total": 1,
+                    "unread": 0,
+                    "color": "#3E6FA8",
+                    "icon": "",
+                },
             },
         )
         self.assertEqual(summary["Reading"]["total"], 0)
         self.assertEqual(
             summary["Reading"]["accounts"],
             {
-                "a1": {"total": 0, "unread": 0, "color": None},
-                "a2": {"total": 0, "unread": 0, "color": None},
+                "a1": {
+                    "total": 0,
+                    "unread": 0,
+                    "color": None,
+                    "icon": "",
+                },
+                "a2": {
+                    "total": 0,
+                    "unread": 0,
+                    "color": None,
+                    "icon": "",
+                },
             },
         )
         merged = self.store.list_threads_for_label("Work")
@@ -974,6 +1066,58 @@ class StoreTests(unittest.TestCase):
         account = self.store.get_account("a1")
         self.assertEqual(account["signature_enabled"], 0)
         self.assertEqual(account["signature_html"], "")
+
+    def test_label_icons_and_local_colours_survive_sync(self):
+        self.store.replace_labels(
+            "a1",
+            [
+                {
+                    "id": "Label_one",
+                    "name": "One",
+                    "type": "user",
+                    "color": {"backgroundColor": "#4A86E8"},
+                }
+            ],
+        )
+        self.store.upsert_label(
+            "a1",
+            "Label_one",
+            name="One",
+            color="#4A86E8",
+            icon="star",
+            local_color="#123456",
+        )
+        summary = self.store.label_summary()
+        self.assertEqual(summary[0]["color"], "#123456")
+        self.assertEqual(summary[0]["icon"], "star")
+        self.assertEqual(
+            self.store.labels()[0]["local_color"], "#123456"
+        )
+        # A Gmail label refresh preserves local display choices.
+        self.store.replace_labels(
+            "a1",
+            [
+                {
+                    "id": "Label_one",
+                    "name": "One renamed",
+                    "type": "user",
+                    "color": {"backgroundColor": "#16A766"},
+                },
+                {
+                    "id": "Label_two",
+                    "name": "Two",
+                    "type": "user",
+                    "color": {"backgroundColor": "#FB4C2F"},
+                },
+            ],
+        )
+        rows = {row["id"]: row for row in self.store.labels()}
+        self.assertEqual(rows["Label_one"]["name"], "One renamed")
+        self.assertEqual(rows["Label_one"]["color"], "#16A766")
+        self.assertEqual(rows["Label_one"]["icon"], "star")
+        self.assertEqual(rows["Label_one"]["local_color"], "#123456")
+        self.assertIsNone(rows["Label_two"]["icon"])
+        self.assertIsNone(rows["Label_two"]["local_color"])
 
     def test_refresh_intervals(self):
         manager = SyncManager(self.store, FakeGmail(make_thread()))
