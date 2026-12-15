@@ -1421,8 +1421,8 @@ a {
 .thread-drop-card {
   position: fixed;
   z-index: 445;
-  width: 60px;
-  height: 40px;
+  width: 70px;
+  height: 46px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
@@ -1437,20 +1437,20 @@ a {
 .thread-drop-card::after {
   content: "";
   position: absolute;
-  left: 10px;
+  left: 12px;
   height: 3px;
   border-radius: 2px;
   background: var(--border);
 }
 
 .thread-drop-card::before {
-  top: 12px;
-  width: 28px;
+  top: 14px;
+  width: 32px;
 }
 
 .thread-drop-card::after {
-  top: 21px;
-  width: 38px;
+  top: 24px;
+  width: 44px;
 }
 
 .thread-drag-ghost::before {

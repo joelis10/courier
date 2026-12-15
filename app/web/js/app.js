@@ -9158,6 +9158,28 @@ function restoreThreadDrag(event, dragState = state.threadDrag) {
   });
 }
 
+function dropStackLayout(count) {
+  const layouts = {
+    1: [{ x: 0, y: 0, rot: -6 }],
+    2: [
+      { x: -7, y: 4, rot: -11 },
+      { x: 7, y: -4, rot: 9 },
+    ],
+    3: [
+      { x: -8, y: 4, rot: -13 },
+      { x: 7, y: -5, rot: 9 },
+      { x: -2, y: 5, rot: -5 },
+    ],
+    4: [
+      { x: -9, y: 5, rot: -14 },
+      { x: 8, y: -6, rot: 10 },
+      { x: -5, y: -5, rot: -6 },
+      { x: 9, y: 5, rot: 15 },
+    ],
+  };
+  return layouts[Math.min(Math.max(count, 1), 4)];
+}
+
 function animateDropToFolder(dragState, hit, event) {
   const rows = threadRowsForKeys(dragState?.keys || []);
   const point = threadDropPoint(event, dragState);
@@ -9165,43 +9187,54 @@ function animateDropToFolder(dragState, hit, event) {
   const targetX = folderRect.left + folderRect.width / 2;
   const targetY = folderRect.top + folderRect.height / 2;
   const stackCount = Math.min(Math.max(rows.length, 1), 4);
+  const layout = dropStackLayout(stackCount);
   const animations = [];
   for (let index = 0; index < stackCount; index += 1) {
     const card = document.createElement("div");
     card.className = "thread-drop-card";
-    card.style.left = `${point.x - 30}px`;
-    card.style.top = `${point.y - 20}px`;
+    card.style.left = `${point.x - 35}px`;
+    card.style.top = `${point.y - 23}px`;
+    card.style.opacity = "0";
     document.body.appendChild(card);
-    const offset = index - (stackCount - 1) / 2;
-    const offsetX = offset * 5;
-    const offsetY = offset * -4;
-    const rotation = offset * 5;
-    const dx = targetX - point.x + offsetX * 0.25;
-    const dy = targetY - point.y + offsetY * 0.25;
-    const delay = index * 24;
+    const bunch = layout[index];
+    const dx = targetX - point.x + bunch.x * 0.2;
+    const dy = targetY - point.y + bunch.y * 0.2;
+    const delay = index * 20;
     const remove = () => card.remove();
     if (typeof card.animate === "function") {
       try {
         const animation = card.animate(
           [
             {
-              transform: `translate(${offsetX}px, ${offsetY}px) rotate(${rotation}deg) scale(1.08)`,
-              opacity: 1,
+              offset: 0,
+              transform: "translate(0px, 0px) rotate(0deg) scale(0.28)",
+              opacity: 0.75,
+              borderRadius: "999px",
             },
             {
-              transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(0.48)`,
+              offset: 0.28,
+              transform: `translate(${bunch.x}px, ${bunch.y}px) rotate(${bunch.rot}deg) scale(1.04)`,
+              opacity: 1,
+              borderRadius: "5px",
+            },
+            {
+              offset: 1,
+              transform: `translate(${dx}px, ${dy}px) rotate(${
+                bunch.rot * 0.25
+              }deg) scale(0.42)`,
               opacity: 0.12,
+              borderRadius: "5px",
             },
           ],
           {
-            duration: 340,
+            duration: 440,
             delay,
             easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
             fill: "forwards",
           }
         );
         animations.push(animation.finished.then(remove, remove));
-        setTimeout(remove, 460 + delay);
+        setTimeout(remove, 520 + delay);
       } catch (error) {
         remove();
       }
@@ -9211,7 +9244,7 @@ function animateDropToFolder(dragState, hit, event) {
   }
   rows.forEach((row, index) => {
     const rect = row.getBoundingClientRect();
-    const delay = Math.min(index, 4) * 14;
+    const delay = 80 + Math.min(index, 4) * 12;
     const collapse = () => {
       row.style.display = "none";
     };
@@ -9237,7 +9270,7 @@ function animateDropToFolder(dragState, hit, event) {
             },
           ],
           {
-            duration: 280,
+            duration: 300,
             delay,
             easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
             fill: "forwards",

@@ -626,10 +626,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   `requestAnimationFrame`, places each return clone directly at the cursor with
   `scale(0.16)`, and animates `transform` to its original row before revealing the
   originals. Folder drops call
-  `animateDropToFolder` before `actOnThreads`: layered `.thread-drop-card` mini cards fly
-  from the cursor into the folder row while the blank source rows collapse height to zero
-  and `display: none`, then actions run with `skipListRender` so moved rows do not flash
-  back before the list reloads. `dragover`/`drop` accept sidebar labels and
+  `animateDropToFolder` before `actOnThreads`: layered `.thread-drop-card` mini cards
+  (70×46px) start as a tight rounded bubble at the cursor, pop out into a larger messy
+  stack with a distinct `dropStackLayout` angle/offset per card, then fly into the folder
+  row while the blank source rows collapse height to zero and `display: none`, then
+  actions run with `skipListRender` so moved rows do not flash back before the list
+  reloads. `dragover`/`drop` accept sidebar labels and
   `.folder-row[data-folder]` rows mapped in `THREAD_DROP_FOLDER_ACTIONS`
   (`inbox`/`starred`/`archive`/`spam`/`trash` -> `inbox`/`star`/`archive`/`spam`/`trash`);
   only valid targets highlight with `.drag-label-target` or `.drag-folder-target`.
