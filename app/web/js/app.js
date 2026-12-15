@@ -8849,6 +8849,7 @@ const THREAD_DROP_FOLDER_ACTIONS = {
 function clearThreadDrag() {
   state.threadDrag = null;
   state.threadBlankKeys = new Set();
+  document.body.classList.remove("thread-dragging");
   $$(".thread-row.dragging-email, .thread-row.drag-source-blank").forEach(
     (row) => {
       row.classList.remove("dragging-email", "drag-source-blank");
@@ -8962,6 +8963,8 @@ function positionThreadDragGhost(dragState) {
 
 function updateThreadDragCursor(event, dragState = state.threadDrag) {
   if (!dragState || !event) return;
+  // Embedded mail frames report coordinates relative to their own viewport.
+  if (event.target?.closest?.("iframe.email-frame")) return;
   const point = { x: event.clientX, y: event.clientY };
   if (!threadPointUsable(point)) return;
   dragState.cursor = point;
@@ -8995,6 +8998,7 @@ function stopThreadDragChrome(dragState) {
     dragState.shield.remove();
     dragState.shield = null;
   }
+  document.body.classList.remove("thread-dragging");
   $$(".thread-drag-ghost, .thread-drag-shield").forEach((node) =>
     node.remove()
   );
@@ -9036,6 +9040,7 @@ function threadDropPoint(event, dragState, preferCursor = false) {
 
 function cleanupThreadDragResidue() {
   state.threadBlankKeys = new Set();
+  document.body.classList.remove("thread-dragging");
   $$(
     ".thread-drag-card, .thread-drop-card, .thread-drag-ghost, .thread-drag-shield"
   ).forEach((node) => node.remove());
@@ -12873,6 +12878,7 @@ function bindEvents() {
         event.dataTransfer.effectAllowed = "copyMove";
         event.dataTransfer.setData("text/plain", `courier-thread:${key}`);
       }
+      document.body.classList.add("thread-dragging");
       startThreadDragGhost(state.threadDrag, event.dataTransfer);
       if (keys.length > 1) {
         try {

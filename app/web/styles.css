@@ -1434,6 +1434,10 @@ a {
   pointer-events: none;
 }
 
+body.thread-dragging iframe.email-frame {
+  pointer-events: none;
+}
+
 .thread-drop-card {
   position: fixed;
   z-index: 445;

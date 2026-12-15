@@ -612,7 +612,10 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   `(16, 16)` hotspot under the cursor. Cursor positions are tracked from
   `drag`/`dragenter`/`dragover`/`drop`/`dragend` with `threadPointUsable` rejecting zero/
   out-of-viewport coordinates and falling back to the source row center; the custom pill
-  is removed synchronously on drop and cancel.
+  is removed synchronously on drop and cancel. `body.thread-dragging` sets
+  `pointer-events: none` on `iframe.email-frame` while a thread drag is active, and
+  iframe-targeted drag events are ignored, so dragging over the reader cannot report
+  iframe-local coordinates and teleport the pill to the left edge.
   Dragging multiple selected rows calls `startThreadDragVisual`, which defers
   cloning/blanking with `setTimeout(0)` so DOM changes do not cancel the drag; each
   selected row is cloned as a `.thread-drag-card`, its original row becomes blank via
