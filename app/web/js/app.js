@@ -206,6 +206,7 @@ const state = {
   labelPicker: null,
   threadDrag: null,
   threadDropAnimating: false,
+  threadBlankKeys: new Set(),
   expandedAccounts: new Set(["all"]),
   expandedLabelLists: new Set(),
   accountFilter: null,
@@ -1181,7 +1182,9 @@ function renderList() {
       const badgesAfterSubject = slot("after-subject");
       return `<div class="thread-row ${thread.unread ? "unread" : ""} ${
         selected ? "selected" : ""
-      } ${selectionGroupEnd ? "selection-group-end" : ""}" role="option" aria-selected="${selected ? "true" : "false"}" tabindex="0" draggable="true"
+      } ${selectionGroupEnd ? "selection-group-end" : ""} ${
+        state.threadBlankKeys.has(thread.key) ? "drag-source-blank" : ""
+      }" role="option" aria-selected="${selected ? "true" : "false"}" tabindex="0" draggable="true"
         data-account="${esc(thread.account_id)}" data-thread="${esc(thread.id)}"
         title="${esc(`${sender}: ${subject}`)}">
         <button class="row-star ${thread.starred ? "starred" : ""}" data-action="star-row"
@@ -8845,6 +8848,7 @@ const THREAD_DROP_FOLDER_ACTIONS = {
 
 function clearThreadDrag() {
   state.threadDrag = null;
+  state.threadBlankKeys = new Set();
   $$(".thread-row.dragging-email, .thread-row.drag-source-blank").forEach(
     (row) => {
       row.classList.remove("dragging-email", "drag-source-blank");
@@ -8855,9 +8859,9 @@ function clearThreadDrag() {
   ).forEach((row) => {
     row.classList.remove("drag-label-target", "drag-folder-target");
   });
-  $$(".thread-drag-card, .thread-drop-card").forEach((card) =>
-    card.remove()
-  );
+  $$(
+    ".thread-drag-card, .thread-drop-card, .thread-drag-ghost, .thread-drag-shield"
+  ).forEach((node) => node.remove());
 }
 
 function threadDragTargets() {
@@ -8943,8 +8947,57 @@ function handleThreadDragOver(event) {
 function threadDragGhost(count) {
   const ghost = document.createElement("div");
   ghost.className = "thread-drag-ghost";
-  ghost.textContent = `${count} emails`;
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.textContent = count === 1 ? "1 email" : `${count} emails`;
   return ghost;
+}
+
+function positionThreadDragGhost(dragState) {
+  if (!dragState?.ghost) return;
+  const point = dragState.cursor || { x: 0, y: 0 };
+  dragState.ghost.style.transform = `translate3d(${point.x - 16}px, ${
+    point.y - 16
+  }px, 0)`;
+}
+
+function updateThreadDragCursor(event, dragState = state.threadDrag) {
+  if (!dragState || !event) return;
+  const point = { x: event.clientX, y: event.clientY };
+  if (!threadPointUsable(point)) return;
+  dragState.cursor = point;
+  positionThreadDragGhost(dragState);
+}
+
+function startThreadDragGhost(dragState, dataTransfer) {
+  const ghost = threadDragGhost(dragState.keys.length);
+  dragState.ghost = ghost;
+  document.body.appendChild(ghost);
+  positionThreadDragGhost(dragState);
+  if (!dataTransfer || typeof dataTransfer.setDragImage !== "function") return;
+  const shield = document.createElement("div");
+  shield.className = "thread-drag-shield";
+  shield.setAttribute("aria-hidden", "true");
+  dragState.shield = shield;
+  document.body.appendChild(shield);
+  try {
+    dataTransfer.setDragImage(shield, 0, 0);
+  } catch (error) {
+    /* The drag still works if suppressing the native drag image fails. */
+  }
+}
+
+function stopThreadDragChrome(dragState) {
+  if (dragState?.ghost) {
+    dragState.ghost.remove();
+    dragState.ghost = null;
+  }
+  if (dragState?.shield) {
+    dragState.shield.remove();
+    dragState.shield = null;
+  }
+  $$(".thread-drag-ghost, .thread-drag-shield").forEach((node) =>
+    node.remove()
+  );
 }
 
 function threadRowsForKeys(keys) {
@@ -8954,22 +9007,38 @@ function threadRowsForKeys(keys) {
   );
 }
 
-function threadDropPoint(event, dragState) {
-  if (event && (event.clientX || event.clientY)) {
-    return { x: event.clientX, y: event.clientY };
-  }
-  if (dragState?.cursor) return dragState.cursor;
+function threadPointUsable(point) {
+  return Boolean(
+    point &&
+      Number.isFinite(point.x) &&
+      Number.isFinite(point.y) &&
+      point.x > 0 &&
+      point.y > 0 &&
+      point.x <= window.innerWidth &&
+      point.y <= window.innerHeight
+  );
+}
+
+function threadDropPoint(event, dragState, preferCursor = false) {
+  const eventPoint = event
+    ? { x: event.clientX, y: event.clientY }
+    : null;
+  const cursorPoint = dragState?.cursor || null;
+  if (preferCursor && threadPointUsable(cursorPoint)) return cursorPoint;
+  if (threadPointUsable(eventPoint)) return eventPoint;
+  if (threadPointUsable(cursorPoint)) return cursorPoint;
   const rows = threadRowsForKeys(dragState?.keys || []);
   const rect = rows[0]?.getBoundingClientRect();
   return rect
     ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-    : { x: 0, y: 0 };
+    : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 }
 
 function cleanupThreadDragResidue() {
-  $$(".thread-drag-card, .thread-drop-card").forEach((card) =>
-    card.remove()
-  );
+  state.threadBlankKeys = new Set();
+  $$(
+    ".thread-drag-card, .thread-drop-card, .thread-drag-ghost, .thread-drag-shield"
+  ).forEach((node) => node.remove());
   $$(".thread-row.drag-source-blank, .thread-row.dragging-email").forEach(
     (row) => {
       row.classList.remove("drag-source-blank", "dragging-email");
@@ -9019,15 +9088,6 @@ function runThreadCollectAnimation(items, dragState, fallbackCursor) {
 
 function startThreadDragVisual(threadRow, count, event) {
   if (count <= 1) return;
-  const ghost = threadDragGhost(count);
-  ghost.style.left = "-1000px";
-  ghost.style.top = "-1000px";
-  document.body.appendChild(ghost);
-  void ghost.offsetWidth;
-  if (event.dataTransfer) {
-    event.dataTransfer.setDragImage(ghost, 16, 16);
-  }
-  setTimeout(() => ghost.remove(), 0);
   const dragState = state.threadDrag;
   const sourceRect = threadRow.getBoundingClientRect();
   const fallbackCursor = {
@@ -9039,6 +9099,7 @@ function startThreadDragVisual(threadRow, count, event) {
     if (!dragState || state.threadDrag !== dragState) return;
     const rows = threadRowsForKeys(keys);
     if (!rows.length) return;
+    for (const key of keys) state.threadBlankKeys.add(key);
     const items = [];
     rows.forEach((row, index) => {
       const rowRect = row.getBoundingClientRect();
@@ -9069,92 +9130,97 @@ function startThreadDragVisual(threadRow, count, event) {
 
 function restoreThreadDrag(event, dragState = state.threadDrag) {
   if (!dragState) return Promise.resolve();
-  state.threadDrag = null;
-  const point = dragState?.cursor
-    ? { ...dragState.cursor }
-    : threadDropPoint(event, dragState);
+  updateThreadDragCursor(event, dragState);
+  const point = threadDropPoint(event, dragState, true);
   const keys = dragState.keys || [];
+  state.threadDrag = null;
+  stopThreadDragChrome(dragState);
   $$(
     ".account-label-row.drag-label-target, .folder-row.drag-folder-target"
   ).forEach((row) => {
     row.classList.remove("drag-label-target", "drag-folder-target");
   });
   $$(".thread-drag-card").forEach((card) => card.remove());
-  const start = () => {
-    const rows = threadRowsForKeys(keys);
-    if (!rows.length) {
-      cleanupThreadDragResidue();
-      return Promise.resolve();
-    }
-    const completions = rows.map(
-      (row, index) =>
-        new Promise((resolve) => {
-          const rect = row.getBoundingClientRect();
-          const startLeft = point.x - rect.width / 2;
-          const startTop = point.y - rect.height / 2;
-          const dx = rect.left - startLeft;
-          const dy = rect.top - startTop;
-          const clone = row.cloneNode(true);
-          clone.classList.remove("drag-source-blank", "dragging-email");
-          clone.classList.add("thread-drag-card");
-          clone.setAttribute("aria-hidden", "true");
-          clone.style.left = `${startLeft}px`;
-          clone.style.top = `${startTop}px`;
-          clone.style.width = `${rect.width}px`;
-          clone.style.height = `${rect.height}px`;
-          clone.style.transform = "scale(0.16)";
-          clone.style.opacity = "0.35";
-          document.body.appendChild(clone);
-          void clone.offsetWidth;
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            clone.remove();
-            row.classList.remove("drag-source-blank", "dragging-email");
-            resolve();
-          };
-          if (typeof clone.animate !== "function") {
-            finish();
-            return;
-          }
-          try {
-            const animation = clone.animate(
-              [
-                { transform: "scale(0.16)", opacity: 0.35 },
-                {
-                  transform: `translate(${dx}px, ${dy}px) scale(1)`,
-                  opacity: 1,
-                },
-              ],
-              {
-                duration: 240,
-                delay: index * 18,
-                easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
-                fill: "both",
-              }
+  for (const key of keys) state.threadBlankKeys.add(key);
+  const rows = threadRowsForKeys(keys);
+  rows.forEach((row) => {
+    row.classList.add("drag-source-blank");
+    row.classList.remove("dragging-email");
+  });
+  if (!rows.length) {
+    cleanupThreadDragResidue();
+    return Promise.resolve();
+  }
+  const completions = [];
+  rows.forEach((row, index) => {
+    const rect = row.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const rowKey = threadKey(row.dataset.account, row.dataset.thread);
+    const dx = point.x - (rect.left + rect.width / 2);
+    const dy = point.y - (rect.top + rect.height / 2);
+    const clone = row.cloneNode(true);
+    clone.classList.remove("drag-source-blank", "dragging-email");
+    clone.classList.add("thread-drag-card");
+    clone.setAttribute("aria-hidden", "true");
+    clone.style.left = `${rect.left}px`;
+    clone.style.top = `${rect.top}px`;
+    clone.style.width = `${rect.width}px`;
+    clone.style.height = `${rect.height}px`;
+    clone.style.transform = `translate(${dx}px, ${dy}px) scale(0.16)`;
+    clone.style.opacity = "0.55";
+    document.body.appendChild(clone);
+    void clone.offsetWidth;
+    completions.push(
+      new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clone.remove();
+          state.threadBlankKeys.delete(rowKey);
+          threadRowsForKeys([rowKey]).forEach((currentRow) => {
+            currentRow.classList.remove(
+              "drag-source-blank",
+              "dragging-email"
             );
-            animation.addEventListener("finish", finish);
-            animation.finished.catch(finish);
-            setTimeout(finish, 380 + index * 18);
-          } catch (error) {
-            finish();
-          }
-        })
+          });
+          resolve();
+        };
+        if (typeof clone.animate !== "function") {
+          finish();
+          return;
+        }
+        try {
+          const animation = clone.animate(
+            [
+              {
+                transform: `translate(${dx}px, ${dy}px) scale(0.16)`,
+                opacity: 0.55,
+              },
+              { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
+            ],
+            {
+              duration: 240,
+              delay: index * 18,
+              easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+              fill: "both",
+            }
+          );
+          animation.addEventListener("finish", finish);
+          animation.finished.catch(finish);
+          setTimeout(finish, 420 + index * 18);
+        } catch (error) {
+          finish();
+        }
+      })
     );
-    return Promise.all(completions).then(() => {
-      cleanupThreadDragResidue();
-    });
-  };
-  return new Promise((resolve) => {
-    const run = () => start().then(resolve);
-    setTimeout(() => {
-      if (typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(run);
-      } else {
-        run();
-      }
-    }, 0);
+  });
+  if (!completions.length) {
+    cleanupThreadDragResidue();
+    return Promise.resolve();
+  }
+  return Promise.all(completions).then(() => {
+    cleanupThreadDragResidue();
   });
 }
 
@@ -9182,7 +9248,7 @@ function dropStackLayout(count) {
 
 function animateDropToFolder(dragState, hit, event) {
   const rows = threadRowsForKeys(dragState?.keys || []);
-  const point = threadDropPoint(event, dragState);
+  const point = threadDropPoint(event, dragState, true);
   const folderRect = hit.row.getBoundingClientRect();
   const targetX = folderRect.left + folderRect.width / 2;
   const targetY = folderRect.top + folderRect.height / 2;
@@ -9296,7 +9362,10 @@ async function dropThreadOnTarget(event) {
   const hit = threadDropTarget(event);
   if (!hit) return;
   event.preventDefault();
+  updateThreadDragCursor(event, dragState);
   state.threadDrag = null;
+  stopThreadDragChrome(dragState);
+  $$(".thread-drag-card").forEach((card) => card.remove());
   if (hit.kind === "folder") {
     state.threadDropAnimating = true;
     try {
@@ -12772,6 +12841,10 @@ function bindEvents() {
   document.addEventListener("dragstart", (event) => {
     const threadRow = event.target.closest?.(".thread-row");
     if (threadRow) {
+      if (state.threadDropAnimating) {
+        event.preventDefault();
+        return;
+      }
       const accountId = threadRow.dataset.account;
       const threadId = threadRow.dataset.thread;
       if (!accountId || !threadId || !threadFromElement(threadRow)) {
@@ -12784,17 +12857,23 @@ function bindEvents() {
           ? Array.from(state.threadSelection)
           : [key];
       const sourceRect = threadRow.getBoundingClientRect();
+      const eventPoint = { x: event.clientX, y: event.clientY };
       state.threadDrag = {
         keys,
-        cursor: {
-          x: event.clientX || sourceRect.left + sourceRect.width / 2,
-          y: event.clientY || sourceRect.top + sourceRect.height / 2,
-        },
+        cursor: threadPointUsable(eventPoint)
+          ? eventPoint
+          : {
+              x: sourceRect.left + sourceRect.width / 2,
+              y: sourceRect.top + sourceRect.height / 2,
+            },
+        ghost: null,
+        shield: null,
       };
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "copyMove";
         event.dataTransfer.setData("text/plain", `courier-thread:${key}`);
       }
+      startThreadDragGhost(state.threadDrag, event.dataTransfer);
       if (keys.length > 1) {
         try {
           startThreadDragVisual(threadRow, keys.length, event);
@@ -12825,16 +12904,18 @@ function bindEvents() {
   });
 
   document.addEventListener("drag", (event) => {
-    if (state.threadDrag && (event.clientX || event.clientY)) {
-      state.threadDrag.cursor = { x: event.clientX, y: event.clientY };
-    }
+    if (!state.threadDrag) return;
+    updateThreadDragCursor(event);
+  });
+
+  document.addEventListener("dragenter", (event) => {
+    if (!state.threadDrag) return;
+    updateThreadDragCursor(event);
   });
 
   document.addEventListener("dragover", (event) => {
     if (state.threadDrag) {
-      if (event.clientX || event.clientY) {
-        state.threadDrag.cursor = { x: event.clientX, y: event.clientY };
-      }
+      updateThreadDragCursor(event);
       handleThreadDragOver(event);
       return;
     }
@@ -12874,6 +12955,7 @@ function bindEvents() {
 
   document.addEventListener("drop", async (event) => {
     if (state.threadDrag) {
+      updateThreadDragCursor(event);
       await dropThreadOnTarget(event);
       return;
     }
@@ -12882,7 +12964,12 @@ function bindEvents() {
   document.addEventListener("dragend", (event) => {
     clearLabelDrag();
     if (state.threadDrag) {
-      restoreThreadDrag(event);
+      const dragState = state.threadDrag;
+      updateThreadDragCursor(event, dragState);
+      state.threadDropAnimating = true;
+      restoreThreadDrag(event, dragState).finally(() => {
+        state.threadDropAnimating = false;
+      });
       return;
     }
     if (!state.threadDropAnimating) clearThreadDrag();

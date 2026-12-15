@@ -604,28 +604,35 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - Drag-and-drop modifications: thread rows are `draggable="true"` and `dragstart` handles
   `.thread-row` before the sidebar's `.account-label-row` reorder drag, storing
   `state.threadDrag` keys (the whole multi-selection when dragging a selected row).
-  Dragging multiple selected rows calls `startThreadDragVisual`, which sets the drag image
-  synchronously and then defers cloning/blanking with `setTimeout(0)` so DOM changes do not
-  cancel the drag; each selected row is cloned as a `.thread-drag-card`, its original row
-  becomes blank via `.drag-source-blank` (children hidden, selected highlight/background/
-  box-shadow cleared by the later `.thread-row.selected.drag-source-blank` rule, space
-  preserved). `runThreadCollectAnimation` drives the clones with a
-  `requestAnimationFrame` loop reading the live `state.threadDrag.cursor`, so the
-  collection target follows the pointer until each clone finishes shrinking away instead
-  of aiming at the dragstart point. `renderList` adds `.selection-group-end` to the last row of each contiguous multi-selected
+  `dragstart` sets `dataTransfer` (`effectAllowed = "copyMove"`, data) before visual work
+  and catches visual errors. The native drag image is suppressed with
+  `setDragImage` on a transparent 1×1 `.thread-drag-shield`, so it cannot float back on
+  cancel; a custom fixed `.thread-drag-ghost` pill (`N emails`, or `1 email` for a single
+  row) is appended to `body` and positioned with `transform` so the ring sits on the
+  `(16, 16)` hotspot under the cursor. Cursor positions are tracked from
+  `drag`/`dragenter`/`dragover`/`drop`/`dragend` with `threadPointUsable` rejecting zero/
+  out-of-viewport coordinates and falling back to the source row center; the custom pill
+  is removed synchronously on drop and cancel.
+  Dragging multiple selected rows calls `startThreadDragVisual`, which defers
+  cloning/blanking with `setTimeout(0)` so DOM changes do not cancel the drag; each
+  selected row is cloned as a `.thread-drag-card`, its original row becomes blank via
+  `.drag-source-blank` (`visibility: hidden` keeps space and hides all content/highlights,
+  including under `.thread-row.selected.drag-source-blank`). `runThreadCollectAnimation`
+  drives the clones with a `requestAnimationFrame` loop reading the live
+  `state.threadDrag.cursor`, so the collection target follows the pointer until each clone
+  finishes shrinking away instead of aiming at the dragstart point. `renderList` adds
+  `.selection-group-end` to the last row of each contiguous multi-selected
   group for a slight inset bottom shadow. Thread rows use `user-select: none` to prevent
-  drag attempts turning into text selection. `dragstart` sets `dataTransfer`
-  (`effectAllowed = "copyMove"`, data) before visual work and catches visual errors. The
-  drag image is an offscreen `.thread-drag-ghost` pill reading `N emails` with left padding
-  and a ring drawn around the `(16, 16)` hotspot so the cursor sits inside the bubble while
-  the text remains to its right; it intentionally has no outer box-shadow so the drag image
-  stays a clean pill. There is no lingering on-page bubble at the drag origin. Cursor
-  positions are tracked from `drag`/`dragover` and initialised from the source row if
-  unavailable. On `dragend` without a valid target (or on a label drop),
-  `restoreThreadDrag` waits for the drag image to clear via `setTimeout(0)` plus
-  `requestAnimationFrame`, places each return clone directly at the cursor with
-  `scale(0.16)`, and animates `transform` to its original row before revealing the
-  originals. Folder drops call
+  drag attempts turning into text selection. `state.threadBlankKeys` keeps original rows
+  blank through any `renderList` refresh during drag/return. On `dragend` without a valid
+  target (or on a label drop), `restoreThreadDrag` runs synchronously after removing the
+  collection clones and custom pill: it re-blanks the current rows, creates each return
+  clone at its original row rect with an initial transform putting its center at the
+  usable cursor point (`scale(0.16)`, opacity `0.55`), and animates with WAAPI
+  (`fill: both`, per-index delay) to `translate(0, 0) scale(1)`. Each clone is removed and
+  only then is its original row revealed in the same task, so clone and original cards
+  never visually overlap; final cleanup clears all blank keys/classes. `state.threadDropAnimating`
+  blocks a new thread drag while a return or drop animation is running. Folder drops call
   `animateDropToFolder` before `actOnThreads`: layered `.thread-drop-card` mini cards
   (70×46px) start as a tight rounded bubble at the cursor, pop out into a larger messy
   stack with a distinct `dropStackLayout` angle/offset per card, then fly into the folder

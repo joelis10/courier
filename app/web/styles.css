@@ -1370,6 +1370,7 @@ a {
 }
 
 .thread-row.drag-source-blank {
+  visibility: hidden;
   background: transparent;
   background-image: none;
   box-shadow: none;
@@ -1401,6 +1402,8 @@ a {
 
 .thread-drag-ghost {
   position: fixed;
+  left: 0;
+  top: 0;
   z-index: 450;
   display: inline-flex;
   align-items: center;
@@ -1415,6 +1418,19 @@ a {
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.thread-drag-shield {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
   pointer-events: none;
 }
 
