@@ -1170,6 +1170,16 @@ class StoreTests(unittest.TestCase):
         # Re-applying an existing label does not call Gmail again.
         handler._thread_action(payload)
         self.assertEqual(len(calls), 1)
+        # Removing the label calls Gmail with remove and updates local labels.
+        handler._thread_action({**payload, "remove": True})
+        self.assertEqual(
+            calls[-1], ("a1", "inbox", None, ["Label_work"])
+        )
+        self.assertNotIn(
+            "Label_work", self.store.thread_labels("a1", "inbox")
+        )
+        handler._thread_action({**payload, "remove": True})
+        self.assertEqual(len(calls), 2)
 
     def test_manual_label_order_persists_and_resets(self):
         self.store.replace_labels(

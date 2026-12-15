@@ -1302,7 +1302,7 @@ function toolbarHtml(thread) {
       <button class="icon-btn ${thread.starred ? "starred" : ""}" data-action="star-thread" aria-label="${
         thread.starred ? "Unstar" : "Star"
       }" title="${thread.starred ? "Unstar" : "Star"}">${icon("star", 17)}</button>
-      <button class="icon-btn" data-action="thread-label" data-label-picker-anchor aria-label="Apply label" title="Apply label" aria-haspopup="dialog">${icon("tag", 17)}</button>
+      <button class="icon-btn" data-action="thread-label" data-label-picker-anchor aria-label="Modify labels" title="Modify labels" aria-haspopup="dialog">${icon("tag", 17)}</button>
       <button class="icon-btn" data-action="mark-unread" aria-label="${
         thread.unread ? "Mark read" : "Mark unread"
       }" title="${thread.unread ? "Mark read" : "Mark unread"}">${icon("mail", 17)}</button>
@@ -8573,6 +8573,9 @@ async function actOnThreads(action, threads) {
     }
     renderList();
     updateReaderToolbar();
+  } else if (action === "star" || action === "unstar") {
+    renderList();
+    updateReaderToolbar();
   } else {
     clearThreadSelection();
     if (wasOpen) {
@@ -8595,11 +8598,10 @@ async function actOnThreads(action, threads) {
 
 function closeLabelPicker() {
   const picker = state.labelPicker;
+  const layer = $("#label-picker-layer");
   const root = $("#label-picker");
-  if (root) {
-    root.hidden = true;
-    root.innerHTML = "";
-  }
+  if (root) root.innerHTML = "";
+  if (layer) layer.hidden = true;
   if (picker?.anchor) {
     picker.anchor.setAttribute("aria-expanded", "false");
     picker.anchor.removeAttribute("aria-controls");
@@ -8610,13 +8612,18 @@ function closeLabelPicker() {
 function labelPickerRoot() {
   let root = $("#label-picker");
   if (root) return root;
-  root = document.createElement("div");
-  root.id = "label-picker";
-  root.className = "label-picker";
-  root.hidden = true;
-  root.setAttribute("role", "dialog");
-  root.setAttribute("aria-label", "Apply label");
-  document.body.appendChild(root);
+  const layer = document.createElement("div");
+  layer.id = "label-picker-layer";
+  layer.className = "label-picker-layer";
+  layer.hidden = true;
+  layer.innerHTML = `<div class="label-picker-backdrop"></div><div id="label-picker" class="label-picker" role="dialog" aria-label="Modify labels"></div>`;
+  document.body.appendChild(layer);
+  root = $("#label-picker", layer);
+  $(".label-picker-backdrop", layer).addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    closeLabelPicker();
+  });
   root.addEventListener("click", (event) => {
     const picker = state.labelPicker;
     if (!picker) return;
@@ -8625,8 +8632,9 @@ function labelPickerRoot() {
     const label = picker.labels[Number(item.dataset.labelIndex)];
     if (!label) return;
     const threads = picker.threads;
+    const remove = item.dataset.applied === "true";
     closeLabelPicker();
-    void applyLabelToThreads(threads, label);
+    void setLabelOnThreads(threads, label, remove);
   });
   return root;
 }
@@ -8634,7 +8642,8 @@ function labelPickerRoot() {
 function positionLabelPicker() {
   const picker = state.labelPicker;
   const root = $("#label-picker");
-  if (!picker || !root || root.hidden) return;
+  const layer = $("#label-picker-layer");
+  if (!picker || !root || !layer || layer.hidden) return;
   const width = root.offsetWidth || 230;
   const height = root.offsetHeight || 180;
   let left;
@@ -8693,7 +8702,9 @@ function openLabelPicker(threads, options = {}) {
     anchor.setAttribute("aria-controls", "label-picker");
   }
   const title =
-    list.length > 1 ? `Apply label to ${list.length} emails` : "Apply label";
+    list.length > 1
+      ? `Modify labels for ${list.length} emails`
+      : "Modify labels";
   const primaryAccount = accounts[0];
   const items = labels
     .map((label, index) => {
@@ -8709,7 +8720,13 @@ function openLabelPicker(threads, options = {}) {
       });
       return `<button type="button" class="label-picker-item ${
         applied ? "applied" : ""
-      }" data-label-index="${index}" role="menuitem">
+      }" data-label-index="${index}" data-applied="${
+        applied ? "true" : "false"
+      }" role="menuitemcheckbox" aria-checked="${
+        applied ? "true" : "false"
+      }" title="${esc(
+        applied ? `Remove ${label.name}` : `Add ${label.name}`
+      )}">
         <span class="label-picker-icon" style="${
           color ? `color:${esc(color)}` : ""
         }">${icon(iconName, 15)}</span>
@@ -8730,7 +8747,8 @@ function openLabelPicker(threads, options = {}) {
     <div class="label-picker-list" role="menu">${
       items || `<div class="label-picker-empty">${empty}</div>`
     }</div>`;
-  root.hidden = false;
+  const layer = $("#label-picker-layer");
+  if (layer) layer.hidden = false;
   positionLabelPicker();
   const first = $(".label-picker-item", root);
   if (first) {
@@ -8738,39 +8756,43 @@ function openLabelPicker(threads, options = {}) {
   }
 }
 
-async function applyLabelToThreads(threads, label) {
+async function setLabelOnThreads(threads, label, remove = false) {
   const list = (threads || []).filter(Boolean);
   if (!list.length || !label) return;
   const pending = [];
   for (const thread of list) {
     const labelId = label.ids?.[thread.account_id] || "";
     if (!labelId) continue;
-    if ((thread.labels || []).includes(labelId)) continue;
-    pending.push({ thread, labelId });
+    const hasLabel = (thread.labels || []).includes(labelId);
+    if (remove ? hasLabel : !hasLabel) {
+      pending.push({ thread, labelId });
+    }
   }
   if (!pending.length) {
-    toast("Label already applied");
+    toast(remove ? "Label already removed" : "Label already applied");
     return;
   }
   const results = await Promise.allSettled(
     pending.map(async ({ thread, labelId }) => {
+      const body = {
+        account: thread.account_id,
+        id: thread.id,
+        action: "label",
+        label_id: labelId,
+      };
+      if (remove) body.remove = true;
       const data = await api("/api/thread/action", {
         method: "POST",
-        body: {
-          account: thread.account_id,
-          id: thread.id,
-          action: "label",
-          label_id: labelId,
-        },
+        body,
       });
       return { thread, data };
     })
   );
   let failure = null;
-  let applied = 0;
+  let changed = 0;
   for (const result of results) {
     if (result.status === "fulfilled") {
-      applied += 1;
+      changed += 1;
       const { thread, data } = result.value;
       if (data.thread) {
         setThreadLocal(thread.account_id, thread.id, data.thread);
@@ -8779,25 +8801,41 @@ async function applyLabelToThreads(threads, label) {
       failure = result.reason;
     }
   }
-  if (applied) {
+  if (changed) {
     await refreshState({ quiet: true });
     renderList();
   }
   if (failure) {
-    toast(failure.message || "Could not apply the label", true);
-  } else if (applied) {
-    toast(`Applied ${label.name}`);
+    toast(
+      failure.message ||
+        (remove ? "Could not remove the label" : "Could not apply the label"),
+      true
+    );
+  } else if (changed) {
+    toast(remove ? `Removed ${label.name}` : `Applied ${label.name}`);
   }
 }
 
+const THREAD_DROP_FOLDER_ACTIONS = {
+  inbox: "inbox",
+  starred: "star",
+  archive: "archive",
+  spam: "spam",
+  trash: "trash",
+};
+
 function clearThreadDrag() {
   state.threadDrag = null;
-  $$(".thread-row.dragging-email").forEach((row) =>
-    row.classList.remove("dragging-email")
+  $$(".thread-row.dragging-email, .thread-row.drag-collecting").forEach(
+    (row) => {
+      row.classList.remove("dragging-email", "drag-collecting");
+    }
   );
-  $$(".account-label-row.drag-label-target").forEach((row) =>
-    row.classList.remove("drag-label-target")
-  );
+  $$(
+    ".account-label-row.drag-label-target, .folder-row.drag-folder-target"
+  ).forEach((row) => {
+    row.classList.remove("drag-label-target", "drag-folder-target");
+  });
 }
 
 function threadDragTargets() {
@@ -8832,8 +8870,17 @@ function labelEntryForDrop(row, threads) {
   return label;
 }
 
-function threadLabelDropTarget(event) {
+function threadDropTarget(event) {
   if (!state.threadDrag) return null;
+  const folderRow = event.target.closest?.(".folder-row[data-folder]");
+  if (folderRow) {
+    const action =
+      THREAD_DROP_FOLDER_ACTIONS[folderRow.dataset.folder || ""];
+    if (!action) return null;
+    const threads = threadDragTargets();
+    if (!threads.length) return null;
+    return { kind: "folder", row: folderRow, action, threads };
+  }
   const row = event.target.closest?.(
     ".account-label-row[data-label-account]"
   );
@@ -8841,30 +8888,85 @@ function threadLabelDropTarget(event) {
   const threads = threadDragTargets();
   const label = labelEntryForDrop(row, threads);
   if (!label) return null;
-  return { row, threads, label };
+  return { kind: "label", row, threads, label };
 }
 
-function handleThreadLabelDragOver(event) {
-  const hit = threadLabelDropTarget(event);
-  const rows = $$(".account-label-row.drag-label-target");
+function handleThreadDragOver(event) {
+  const hit = threadDropTarget(event);
+  const rows = $$(
+    ".account-label-row.drag-label-target, .folder-row.drag-folder-target"
+  );
   if (!hit) {
-    rows.forEach((row) => row.classList.remove("drag-label-target"));
+    rows.forEach((row) =>
+      row.classList.remove("drag-label-target", "drag-folder-target")
+    );
     return;
   }
   event.preventDefault();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-  for (const row of rows) {
-    if (row !== hit.row) row.classList.remove("drag-label-target");
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = hit.kind === "folder" ? "move" : "copy";
   }
-  hit.row.classList.add("drag-label-target");
+  const activeClass =
+    hit.kind === "folder" ? "drag-folder-target" : "drag-label-target";
+  const inactiveClass =
+    hit.kind === "folder" ? "drag-label-target" : "drag-folder-target";
+  for (const row of rows) {
+    if (row === hit.row) continue;
+    row.classList.remove("drag-label-target", "drag-folder-target");
+  }
+  hit.row.classList.remove(inactiveClass);
+  hit.row.classList.add(activeClass);
 }
 
-async function dropThreadOnLabel(event) {
-  const hit = threadLabelDropTarget(event);
+function threadDragBubble(count, className) {
+  const bubble = document.createElement("div");
+  bubble.className = className;
+  bubble.textContent = `${count} emails`;
+  return bubble;
+}
+
+function startThreadDragVisual(threadRow, count, event) {
+  if (count <= 1) return;
+  const selectedRows = $$(".thread-row").filter((row) =>
+    state.threadSelection.has(
+      threadKey(row.dataset.account, row.dataset.thread)
+    )
+  );
+  const rows = selectedRows.length ? selectedRows : [threadRow];
+  for (const row of rows) row.classList.add("drag-collecting");
+  const bubble = threadDragBubble(count, "thread-drag-bubble");
+  const rect = threadRow.getBoundingClientRect();
+  const x = event.clientX || rect.left + 24;
+  const y = event.clientY || rect.top + 14;
+  bubble.style.left = `${Math.max(8, x + 10)}px`;
+  bubble.style.top = `${Math.max(8, y - 12)}px`;
+  document.body.appendChild(bubble);
+  setTimeout(() => bubble.remove(), 480);
+  const ghost = threadDragBubble(count, "thread-drag-ghost");
+  ghost.style.left = "-1000px";
+  ghost.style.top = "-1000px";
+  document.body.appendChild(ghost);
+  void ghost.offsetWidth;
+  if (event.dataTransfer) {
+    event.dataTransfer.setDragImage(ghost, 22, 16);
+  }
+  setTimeout(() => ghost.remove(), 0);
+}
+
+async function dropThreadOnTarget(event) {
+  const hit = threadDropTarget(event);
   clearThreadDrag();
   if (!hit) return;
   event.preventDefault();
-  await applyLabelToThreads(hit.threads, hit.label);
+  if (hit.kind === "folder") {
+    await actOnThreads(hit.action, hit.threads);
+    return;
+  }
+  const allApplied = hit.threads.every((thread) => {
+    const labelId = hit.label.ids?.[thread.account_id];
+    return labelId && (thread.labels || []).includes(labelId);
+  });
+  await setLabelOnThreads(hit.threads, hit.label, allApplied);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -8984,7 +9086,7 @@ function openThreadContextMenu(thread, x, y) {
     attrs,
   });
   items.push({
-    label: "Apply label",
+    label: "Modify labels",
     action: "context-label",
     icon: "tag",
     attrs,
@@ -9014,7 +9116,7 @@ function openThreadSelectionContextMenu(threads, x, y) {
     icon: "mail",
   });
   items.push({
-    label: "Apply label",
+    label: "Modify labels",
     action: "context-selection-label",
     icon: "tag",
   });
@@ -12285,13 +12387,6 @@ function bindEvents() {
       ) {
         closeEmojiSuggestions();
       }
-      if (
-        state.labelPicker &&
-        !event.target.closest?.("#label-picker") &&
-        !event.target.closest?.("[data-label-picker-anchor]")
-      ) {
-        closeLabelPicker();
-      }
     },
     true
   );
@@ -12318,6 +12413,7 @@ function bindEvents() {
           : [key];
       state.threadDrag = { keys };
       threadRow.classList.add("dragging-email");
+      startThreadDragVisual(threadRow, keys.length, event);
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "copy";
         event.dataTransfer.setData("text/plain", `courier-thread:${key}`);
@@ -12344,7 +12440,7 @@ function bindEvents() {
 
   document.addEventListener("dragover", (event) => {
     if (state.threadDrag) {
-      handleThreadLabelDragOver(event);
+      handleThreadDragOver(event);
       return;
     }
     const drag = state.labelDrag;
@@ -12372,12 +12468,12 @@ function bindEvents() {
   document.addEventListener("dragleave", (event) => {
     if (state.threadDrag) {
       const row = event.target.closest?.(
-        ".account-label-row[data-label-account]"
+        ".folder-row[data-folder], .account-label-row[data-label-account]"
       );
       if (!row) return;
       const related = event.relatedTarget;
       if (related && row.contains(related)) return;
-      row.classList.remove("drag-label-target");
+      row.classList.remove("drag-label-target", "drag-folder-target");
       return;
     }
     if (!state.labelDrag) return;
@@ -12392,7 +12488,7 @@ function bindEvents() {
 
   document.addEventListener("drop", async (event) => {
     if (state.threadDrag) {
-      await dropThreadOnLabel(event);
+      await dropThreadOnTarget(event);
       return;
     }
     await dropAccountLabel(event);
@@ -12403,8 +12499,23 @@ function bindEvents() {
   });
 
   document.addEventListener("contextmenu", (event) => {
-    if (state.labelPicker) closeLabelPicker();
     let target = event.target;
+    if (state.labelPicker) {
+      const insidePicker = Boolean(target.closest?.("#label-picker"));
+      const onBackdrop = Boolean(
+        target.closest?.(".label-picker-backdrop")
+      );
+      closeLabelPicker();
+      if (insidePicker) {
+        event.preventDefault();
+        return;
+      }
+      if (onBackdrop) {
+        target =
+          document.elementFromPoint(event.clientX, event.clientY) ||
+          document.body;
+      }
+    }
     if (state.menuOpen) {
       const insidePopover = Boolean(
         target.closest?.("#menu-root .menu-popover")

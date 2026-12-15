@@ -270,14 +270,17 @@ Notification settings include:
 - The **Unread** filter keeps the thread you open visible and selected even after it
   becomes read. It leaves the list when you return to the list or open another thread.
 - Right-click a thread for **Summarize all**, **Summarize unread** when unread mail exists,
-  **Mark as read/unread**, **Apply label**, **Mark as spam**, **Archive**, and **Delete**.
+  **Mark as read/unread**, **Modify labels**, **Mark as spam**, **Archive**, and **Delete**.
   Delete moves the thread to Gmail's Trash. Marking the open thread unread closes the
   reader. Summaries open in a small panel at the pointer instead of replacing the reader.
   Drag the summary title bar to move it; the first click away closes it without activating
   anything underneath. Use the tag button next to the star in the thread toolbar, the
-  **Apply label** context item, or drag an email card onto a sidebar label to add a label.
-  Account-specific labels accept only that account's mail; merged All accounts labels work
-  when every affected account has the label.
+  **Modify labels** context item, or drag an email card onto a sidebar label to add a label.
+  Clicking a checked label, or dragging onto a label already applied to the dragged mail,
+  removes it. Account-specific labels accept only that account's mail; merged All accounts
+  labels work when every affected account has the label. Drag cards onto the sidebar's
+  Inbox, Starred, Archive, Spam, or Trash rows to move or star them, and dragging multiple
+  selected emails shows a compact **N emails** bubble.
   Ctrl-click selects multiple emails without opening their threads; if a thread is already
   open, it stays open as the first selected email, while Ctrl-clicking from an empty reader
   selects without opening one. Right-click a selected email for a menu titled with the

@@ -1239,7 +1239,23 @@ class ApiHandler(BaseHTTPRequestHandler):
             label = store.get_label(account_id, label_id) if label_id else None
             if not label:
                 raise ApiError("Label not found.", 404)
-            if label_id not in labels:
+            remove_label = bool(payload.get("remove"))
+            if remove_label:
+                if label_id in labels:
+                    try:
+                        gmail.modify_thread(
+                            account_id, thread_id, remove=[label_id]
+                        )
+                    except GmailError as exc:
+                        if exc.status != 404:
+                            raise
+                        drop_missing()
+                        return
+                    labels.discard(label_id)
+                    store.update_thread(
+                        account_id, thread_id, labels=sorted(labels)
+                    )
+            elif label_id not in labels:
                 try:
                     gmail.modify_thread(account_id, thread_id, add=[label_id])
                 except GmailError as exc:
