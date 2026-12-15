@@ -831,8 +831,11 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   the saved normal rect. On launch `parse_window_geometry`/`resolve_window_geometry`
   validate the saved rect and clamp it into the largest intersecting monitor workarea, or
   fall back to the right-edge placement if the old monitor is gone. Saved maximized windows
-  maximize after mapping via the one-time initial placement. This is not a window manager
-  replacement; the user can still move it.
+  maximize after mapping. `pending_restore` also re-applies the saved rect/maximized state
+  whenever a hidden window is revealed again (close-to-tray or minimize-to-tray, same
+  process), because window managers may remap a withdrawn window on the active/taskbar
+  monitor; configure/state capture is paused until the restore is applied. This is not a
+  window manager replacement; the user can still move it.
 - Reading mode without a selected thread makes the list pane fill the workspace; the
   reader pane is hidden. Selecting a thread switches back to the full-width reader.
 - Courier uses a deprecated-but-available `Gtk.StatusIcon` for the tray. Left click calls

@@ -1005,7 +1005,7 @@ def run_gui(
         "saved": "",
         "save_timer": None,
         "placement_timer": None,
-        "placement_applied": False,
+        "pending_restore": True,
         "present_timer": None,
     }
     try:
@@ -1034,6 +1034,8 @@ def run_gui(
             return 0
 
     def capture_window_geometry() -> None:
+        if window_geometry.get("pending_restore"):
+            return
         try:
             gdk_window = window.get_window()
             if gdk_window is None:
@@ -1044,11 +1046,6 @@ def run_gui(
             maximized = bool(window.is_maximized()) or bool(
                 state & Gdk.WindowState.MAXIMIZED
             )
-            if (
-                not window_geometry["placement_applied"]
-                and initial_window_geometry.get("maximized")
-            ):
-                maximized = True
             window_geometry["maximized"] = maximized
             if maximized or (state & Gdk.WindowState.FULLSCREEN):
                 return
@@ -1114,6 +1111,8 @@ def run_gui(
         return False
 
     def on_window_geometry_state(_widget, event) -> bool:
+        if window_geometry.get("pending_restore"):
+            return False
         try:
             maximized = bool(
                 event.new_window_state & Gdk.WindowState.MAXIMIZED
@@ -1125,32 +1124,29 @@ def run_gui(
             pass
         return False
 
-    def apply_initial_window_placement() -> bool:
+    def apply_window_geometry() -> bool:
         window_geometry["placement_timer"] = None
-        if quitting or window_geometry["placement_applied"]:
+        if quitting:
             return False
-        window_geometry["placement_applied"] = True
+        target_rect = dict(window_geometry["rect"])
+        target_position = (target_rect["x"], target_rect["y"])
+        target_size = (target_rect["width"], target_rect["height"])
+        target_maximized = bool(window_geometry["maximized"])
         try:
-            if initial_window_geometry.get("maximized"):
+            if target_maximized:
                 if not window.is_maximized():
+                    window.move(*target_position)
+                    window.resize(*target_size)
                     window.maximize()
             else:
-                position = window.get_position()
-                size = window.get_size()
-                target_position = (
-                    initial_window_geometry["x"],
-                    initial_window_geometry["y"],
-                )
-                target_size = (
-                    initial_window_geometry["width"],
-                    initial_window_geometry["height"],
-                )
-                if position != target_position:
-                    window.move(*target_position)
-                if size != target_size:
-                    window.resize(*target_size)
+                if window.is_maximized():
+                    window.unmaximize()
+                window.move(*target_position)
+                window.resize(*target_size)
         except Exception:
             pass
+        window_geometry["pending_restore"] = False
+        schedule_window_geometry_save()
         return False
 
     def present_window_retry() -> bool:
@@ -1181,6 +1177,21 @@ def run_gui(
         )
 
     def reveal_window() -> None:
+        was_hidden = not window.get_visible()
+        needs_restore = (
+            bool(window_geometry.get("pending_restore")) or was_hidden
+        )
+        if needs_restore:
+            window_geometry["pending_restore"] = True
+            target_rect = window_geometry["rect"]
+            try:
+                if not window_geometry["maximized"]:
+                    window.move(target_rect["x"], target_rect["y"])
+                    window.resize(
+                        target_rect["width"], target_rect["height"]
+                    )
+            except Exception:
+                pass
         window.show_all()
         try:
             window.deiconify()
@@ -1195,12 +1206,9 @@ def run_gui(
                 window.present()
             except Exception:
                 pass
-        if (
-            not window_geometry["placement_applied"]
-            and not window_geometry.get("placement_timer")
-        ):
+        if needs_restore and not window_geometry.get("placement_timer"):
             window_geometry["placement_timer"] = GLib.timeout_add(
-                80, apply_initial_window_placement
+                80, apply_window_geometry
             )
         schedule_present_retry()
 
@@ -1499,6 +1507,7 @@ def run_gui(
         except Exception:
             behavior = "tray"
         if behavior == "tray" and tray_available:
+            window_geometry["pending_restore"] = True
             window.hide()
             return True
         quit_app()
@@ -1519,6 +1528,7 @@ def run_gui(
             if behavior == "tray" and tray_available:
                 def hide_to_tray() -> bool:
                     save_window_geometry_now()
+                    window_geometry["pending_restore"] = True
                     window.hide()
                     return False
 

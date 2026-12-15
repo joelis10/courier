@@ -105,8 +105,8 @@ cd courier
 
 The window opens against the right edge of the desktop so it can sit beside a browser or
 chat window, then remembers its last position, size, and maximized state between launches
-(or restores it on screen if a monitor is disconnected). For a terminal session with
-WebKit's inspector:
+and when reopened from the tray (or restores it on screen if a monitor is disconnected).
+For a terminal session with WebKit's inspector:
 
 ```sh
 COURIER_DEV=1 ./run.sh
