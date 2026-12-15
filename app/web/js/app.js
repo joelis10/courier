@@ -8850,11 +8850,9 @@ function clearThreadDrag() {
   state.threadDrag = null;
   state.threadBlankKeys = new Set();
   document.body.classList.remove("thread-dragging");
-  $$(".thread-row.dragging-email, .thread-row.drag-source-blank").forEach(
-    (row) => {
-      row.classList.remove("dragging-email", "drag-source-blank");
-    }
-  );
+  $$(".thread-row.drag-source-blank").forEach((row) => {
+    row.classList.remove("drag-source-blank");
+  });
   $$(
     ".account-label-row.drag-label-target, .folder-row.drag-folder-target"
   ).forEach((row) => {
@@ -9044,11 +9042,9 @@ function cleanupThreadDragResidue() {
   $$(
     ".thread-drag-card, .thread-drop-card, .thread-drag-ghost, .thread-drag-shield"
   ).forEach((node) => node.remove());
-  $$(".thread-row.drag-source-blank, .thread-row.dragging-email").forEach(
-    (row) => {
-      row.classList.remove("drag-source-blank", "dragging-email");
-    }
-  );
+  $$(".thread-row.drag-source-blank").forEach((row) => {
+    row.classList.remove("drag-source-blank");
+  });
 }
 
 function runThreadCollectAnimation(items, dragState, fallbackCursor) {
@@ -9091,8 +9087,7 @@ function runThreadCollectAnimation(items, dragState, fallbackCursor) {
   window.requestAnimationFrame(step);
 }
 
-function startThreadDragVisual(threadRow, count, event) {
-  if (count <= 1) return;
+function startThreadDragVisual(threadRow, event) {
   const dragState = state.threadDrag;
   const sourceRect = threadRow.getBoundingClientRect();
   const fallbackCursor = {
@@ -9109,11 +9104,7 @@ function startThreadDragVisual(threadRow, count, event) {
     rows.forEach((row, index) => {
       const rowRect = row.getBoundingClientRect();
       const clone = row.cloneNode(true);
-      clone.classList.remove(
-        "selected",
-        "dragging-email",
-        "drag-source-blank"
-      );
+      clone.classList.remove("selected", "drag-source-blank");
       clone.classList.add("thread-drag-card");
       clone.setAttribute("aria-hidden", "true");
       clone.style.left = `${rowRect.left}px`;
@@ -9150,7 +9141,6 @@ function restoreThreadDrag(event, dragState = state.threadDrag) {
   const rows = threadRowsForKeys(keys);
   rows.forEach((row) => {
     row.classList.add("drag-source-blank");
-    row.classList.remove("dragging-email");
   });
   if (!rows.length) {
     cleanupThreadDragResidue();
@@ -9164,7 +9154,7 @@ function restoreThreadDrag(event, dragState = state.threadDrag) {
     const dx = point.x - (rect.left + rect.width / 2);
     const dy = point.y - (rect.top + rect.height / 2);
     const clone = row.cloneNode(true);
-    clone.classList.remove("drag-source-blank", "dragging-email");
+    clone.classList.remove("drag-source-blank");
     clone.classList.add("thread-drag-card");
     clone.setAttribute("aria-hidden", "true");
     clone.style.left = `${rect.left}px`;
@@ -9184,10 +9174,7 @@ function restoreThreadDrag(event, dragState = state.threadDrag) {
           clone.remove();
           state.threadBlankKeys.delete(rowKey);
           threadRowsForKeys([rowKey]).forEach((currentRow) => {
-            currentRow.classList.remove(
-              "drag-source-blank",
-              "dragging-email"
-            );
+            currentRow.classList.remove("drag-source-blank");
           });
           resolve();
         };
@@ -12880,14 +12867,10 @@ function bindEvents() {
       }
       document.body.classList.add("thread-dragging");
       startThreadDragGhost(state.threadDrag, event.dataTransfer);
-      if (keys.length > 1) {
-        try {
-          startThreadDragVisual(threadRow, keys.length, event);
-        } catch (error) {
-          /* The drag itself still works without the visual effect. */
-        }
-      } else {
-        threadRow.classList.add("dragging-email");
+      try {
+        startThreadDragVisual(threadRow, event);
+      } catch (error) {
+        /* The drag itself still works without the visual effect. */
       }
       return;
     }

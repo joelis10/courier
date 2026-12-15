@@ -616,9 +616,10 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   `pointer-events: none` on `iframe.email-frame` while a thread drag is active, and
   iframe-targeted drag events are ignored, so dragging over the reader cannot report
   iframe-local coordinates and teleport the pill to the left edge.
-  Dragging multiple selected rows calls `startThreadDragVisual`, which defers
-  cloning/blanking with `setTimeout(0)` so DOM changes do not cancel the drag; each
-  selected row is cloned as a `.thread-drag-card`, its original row becomes blank via
+  Dragging thread rows (a single card or a multiple selection) calls
+  `startThreadDragVisual`, which defers cloning/blanking with `setTimeout(0)` so DOM
+  changes do not cancel the drag; each dragged row is cloned as a `.thread-drag-card`, its
+  original row becomes blank via
   `.drag-source-blank` (`visibility: hidden` keeps space and hides all content/highlights,
   including under `.thread-row.selected.drag-source-blank`). `runThreadCollectAnimation`
   drives the clones with a `requestAnimationFrame` loop reading the live

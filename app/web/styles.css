@@ -1365,10 +1365,6 @@ a {
   background: var(--row-hover);
 }
 
-.thread-row.dragging-email {
-  opacity: 0.45;
-}
-
 .thread-row.drag-source-blank {
   visibility: hidden;
   background: transparent;
