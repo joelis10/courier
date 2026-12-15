@@ -281,7 +281,8 @@ Notification settings include:
   labels work when every affected account has the label. Drag cards onto the sidebar's
   Inbox, Starred, Archive, Spam, or Trash rows to move or star them, with a count-aware
   toast; dragging multiple selected emails leaves blank spaces while the cards collect
-  into an **N emails** bubble around the cursor.
+  into an **N emails** bubble around the cursor, returns the cards if the drag is canceled,
+  and drops layered mini cards into folder rows as their source rows collapse.
   Ctrl-click selects multiple emails without opening their threads; if a thread is already
   open, it stays open as the first selected email, while Ctrl-clicking from an empty reader
   selects without opening one. Right-click a selected email for a menu titled with the

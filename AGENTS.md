@@ -607,25 +607,36 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   Dragging multiple selected rows calls `startThreadDragVisual`, which sets the drag image
   synchronously and then defers cloning/blanking with `setTimeout(0)` so DOM changes do not
   cancel the drag; each selected row is cloned as a `.thread-drag-card`, its original row
-  becomes blank via `.drag-source-blank` (children hidden, background/box-shadow cleared,
-  space preserved), and the clones animate shrinking into the cursor point before removal.
-  Thread rows use `user-select: none` to prevent drag attempts turning into text selection.
-  `dragstart` sets `dataTransfer` (`effectAllowed = "copyMove"`, data) before visual work
-  and catches visual errors. The drag image is an offscreen `.thread-drag-ghost` pill
-  reading `N emails` with left padding and a ring drawn around the `(16, 16)` hotspot so
-  the cursor sits inside the bubble while the text remains to its right. There is no
-  lingering on-page bubble at the drag origin. `dragover`/`drop` accept sidebar labels and `.folder-row[data-folder]` rows mapped in
-  `THREAD_DROP_FOLDER_ACTIONS` (`inbox`/`starred`/`archive`/`spam`/`trash` ->
-  `inbox`/`star`/`archive`/`spam`/`trash`); only valid targets highlight with
-  `.drag-label-target` or `.drag-folder-target`. `dragleave` is ignored for thread drags
-  because dragleave `relatedTarget` is unreliable across child spans and caused highlight
-  stutter; `dragover` manages clearing. Label drops toggle: if every dragged thread already
-  has the account label, it is removed; otherwise it is applied to those missing it.
-  Merged All accounts labels require every dragged account to have the label; account rows
-  reject other accounts' mail. Folder drops call `actOnThreads` (including the star branch)
-  and toast their result (`Moved N emails to Inbox`, `Starred`, `Archived`, etc.).
-  `dragend` clears label-drag and thread-drag state plus clones; label reordering still
-  uses `state.labelDrag`.
+  becomes blank via `.drag-source-blank` (children hidden, selected highlight/background/
+  box-shadow cleared by the later `.thread-row.selected.drag-source-blank` rule, space
+  preserved), and the clones animate shrinking into the cursor point before removal.
+  `renderList` adds `.selection-group-end` to the last row of each contiguous multi-selected
+  group for a slight inset bottom shadow. Thread rows use `user-select: none` to prevent
+  drag attempts turning into text selection. `dragstart` sets `dataTransfer`
+  (`effectAllowed = "copyMove"`, data) before visual work and catches visual errors. The
+  drag image is an offscreen `.thread-drag-ghost` pill reading `N emails` with left padding
+  and a ring drawn around the `(16, 16)` hotspot so the cursor sits inside the bubble while
+  the text remains to its right; it intentionally has no outer box-shadow so the drag image
+  stays a clean pill. There is no lingering on-page bubble at the drag origin. Cursor
+  positions are tracked during `dragover`. On `dragend` without a valid target (or on a
+  label drop), `restoreThreadDrag` clones the cards back from the cursor/drop point to
+  their original row positions, then reveals the originals. Folder drops call
+  `animateDropToFolder` before `actOnThreads`: layered `.thread-drop-card` mini cards fly
+  from the cursor into the folder row while the blank source rows collapse height to zero
+  and `display: none`, then actions run with `skipListRender` so moved rows do not flash
+  back before the list reloads. `dragover`/`drop` accept sidebar labels and
+  `.folder-row[data-folder]` rows mapped in `THREAD_DROP_FOLDER_ACTIONS`
+  (`inbox`/`starred`/`archive`/`spam`/`trash` -> `inbox`/`star`/`archive`/`spam`/`trash`);
+  only valid targets highlight with `.drag-label-target` or `.drag-folder-target`.
+  `dragleave` is ignored for thread drags because dragleave `relatedTarget` is unreliable
+  across child spans and caused highlight stutter; `dragover` manages clearing. Label drops
+  toggle: if every dragged thread already has the account label, it is removed; otherwise
+  it is applied to those missing it. Merged All accounts labels require every dragged
+  account to have the label; account rows reject other accounts' mail. Folder drops call
+  `actOnThreads` (including the star branch) and toast their result (`Moved N emails to
+  Inbox`, `Starred`, `Archived`, etc.). `dragend` clears label-drag state and restores
+  thread-drag state or clears it after drop animations; label reordering still uses
+  `state.labelDrag`.
 - Reply/forward with no loaded messages shows a toast instead of failing silently. If a
   same-thread refresh fails after a send, `openThread` restores the previous messages and
   expansion state so Reply remains usable. Send validation errors and API failures also
