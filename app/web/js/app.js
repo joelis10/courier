@@ -298,6 +298,15 @@ const EMOJI_SKIN_TONE_INDEX = {
   dark: 4,
 };
 
+const EMOJI_SKIN_TONE_OPTIONS = [
+  { value: "default", label: "Default", glyph: "👋" },
+  { value: "light", label: "Light", glyph: "👋🏻" },
+  { value: "medium-light", label: "Medium-light", glyph: "👋🏼" },
+  { value: "medium", label: "Medium", glyph: "👋🏽" },
+  { value: "medium-dark", label: "Medium-dark", glyph: "👋🏾" },
+  { value: "dark", label: "Dark", glyph: "👋🏿" },
+];
+
 const EMOJI_SYNONYM_OVERRIDES = {
   "🎉": ["confetti", "celebrate", "yay", "cheers", "congrats"],
   "🎊": ["confetti", "celebrate", "yay", "congrats"],
@@ -3539,6 +3548,8 @@ function flushComposerDraftBeforeLeaving(composer) {
   }
   const snapshot = buildComposerDraft(composer);
   if (!snapshot) return;
+  const signature = draftSignature(snapshot);
+  const untouchedInitial = signature === composer.initialSignature;
   const previous = composer.draftPromise;
   composer.draftQueued = false;
   const savePromise = (
@@ -3551,7 +3562,16 @@ function flushComposerDraftBeforeLeaving(composer) {
       if (composer.sending || composer.sent) return false;
       const pendingSave = saveComposerDraft(composer, snapshot);
       if (pendingSave) return pendingSave;
-      return Boolean(previousSaved);
+      if (previousSaved) return true;
+      if (
+        !untouchedInitial &&
+        !composer.draftError &&
+        signature === composer.draftSignature &&
+        Boolean(composer.draftSignature)
+      ) {
+        return true;
+      }
+      return false;
     });
   savePromise
     .then((saved) => {
@@ -4875,6 +4895,15 @@ function syncThemeSelection() {
   if (custom && /^#[0-9a-f]{6}$/i.test(state.prefs.accent)) {
     custom.value = state.prefs.accent;
   }
+}
+
+function syncSkinToneSelection() {
+  const current = state.prefs.emojiSkinTone || "default";
+  $$(".skin-tone-option[data-tone]").forEach((button) => {
+    const selected = button.dataset.tone === current;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-checked", selected ? "true" : "false");
+  });
 }
 
 function oauthStatusHtml() {
@@ -7166,26 +7195,23 @@ function renderSettings() {
           ])}
         </div>
         <div class="field-grid">
-          <label for="emoji-skin-tone-select">Emoji skin tone</label>
-          <select id="emoji-skin-tone-select" class="settings-select" aria-label="Default emoji skin tone">
-            ${[
-              ["default", "Default"],
-              ["light", "Light"],
-              ["medium-light", "Medium-light"],
-              ["medium", "Medium"],
-              ["medium-dark", "Medium-dark"],
-              ["dark", "Dark"],
-            ]
-              .map(
-                ([value, label]) =>
-                  `<option value="${value}" ${
-                    (state.prefs.emojiSkinTone || "default") === value
-                      ? "selected"
-                      : ""
-                  }>${label}</option>`
-              )
-              .join("")}
-          </select>
+          <label>Emoji skin tone</label>
+          <div class="skin-tone-group" role="radiogroup" aria-label="Default emoji skin tone">
+            ${EMOJI_SKIN_TONE_OPTIONS.map(
+              (option) =>
+                `<button type="button" class="skin-tone-option ${
+                  (state.prefs.emojiSkinTone || "default") === option.value
+                    ? "selected"
+                    : ""
+                }" role="radio" aria-checked="${
+                  (state.prefs.emojiSkinTone || "default") === option.value
+                }" aria-label="${esc(option.label)}" title="${esc(
+                  option.label
+                )}" data-action="emoji-skin-tone" data-tone="${
+                  option.value
+                }">${option.glyph}</button>`
+            ).join("")}
+          </div>
         </div>
       </div>
     </section>
@@ -10303,8 +10329,22 @@ function emojiScore(entry, rawQuery) {
   ) {
     best = Math.max(best, 560);
   }
-  const nameWords = entry.nameNorm.split(" ");
-  if (nameWords.some((word) => word.startsWith(normQuery))) {
+  const nameTokens = entry.nameNorm.split(/\s+/).filter(Boolean);
+  const shortcodeTokens = entry.shortcodesNorm.flatMap((code) =>
+    code.split(/\s+/).filter(Boolean)
+  );
+  const queryTokens = normQuery.split(/\s+/).filter(Boolean);
+  if (queryTokens.length === 1) {
+    const token = queryTokens[0];
+    if (nameTokens.includes(token)) best = Math.max(best, 1080);
+    if (shortcodeTokens.includes(token)) best = Math.max(best, 1060);
+  } else if (
+    queryTokens.length > 1 &&
+    queryTokens.every((token) => nameTokens.includes(token))
+  ) {
+    best = Math.max(best, 1070);
+  }
+  if (nameTokens.some((word) => word.startsWith(normQuery))) {
     best = Math.max(best, 780);
   }
   for (const word of entry.keywordsNorm) {
@@ -10315,14 +10355,13 @@ function emojiScore(entry, rawQuery) {
       best = Math.max(best, 430 - Math.min(word.length, 100));
     }
   }
-  if (normQuery.includes(" ")) {
-    const tokens = normQuery.split(" ").filter(Boolean);
+  if (queryTokens.length > 1) {
     const haystack = [
       entry.nameNorm,
       ...entry.shortcodesNorm,
       ...entry.keywordsNorm,
     ].join(" ");
-    if (tokens.every((token) => haystack.includes(token))) {
+    if (queryTokens.every((token) => haystack.includes(token))) {
       best = Math.max(best, 320);
     }
   }
@@ -11326,6 +11365,11 @@ async function handleAction(element, event) {
       syncThemeSelection();
       return;
     }
+    case "emoji-skin-tone":
+      state.prefs.emojiSkinTone = element.dataset.tone || "default";
+      savePrefs();
+      syncSkinToneSelection();
+      return;
     case "google-setup-open":
       openGoogleSetup();
       return;
@@ -12160,11 +12204,6 @@ function bindEvents() {
       state.prefs.notifySound = target.value;
       savePrefs();
       updateNotificationSoundUi();
-      return;
-    }
-    if (target.id === "emoji-skin-tone-select") {
-      state.prefs.emojiSkinTone = target.value;
-      savePrefs();
       return;
     }
     if (target.id === "notify-volume") {

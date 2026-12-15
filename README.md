@@ -330,9 +330,10 @@ Notification settings include:
   dialog focuses the optional Text field first, prefilling selected text, and Tab moves
   to the URL. The emoji picker opens above its button with nine categories, synonym-aware
   search, and a clear button; the category tabs hide while searching. A default emoji
-  skin tone can be selected under **Settings → Appearance**. Typing a colon opens inline
-  suggestions near the caret, and a complete shortcode such as `:thumbs_up:` is replaced
-  when the closing colon is typed.
+  skin tone can be selected under **Settings → Appearance** using the hand emoji buttons
+  for Default and each skin tone. Typing a colon opens inline suggestions near the caret,
+  and a complete shortcode such as `:thumbs_up:` is replaced when the closing colon is
+  typed.
 - While a message is sending, a popup at the bottom of the window stays visible with a
   spinner. It changes to **Message sent** when Gmail has accepted the message, or shows
   the error and leaves the composer open if sending fails.

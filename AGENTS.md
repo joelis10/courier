@@ -520,10 +520,17 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   names, shortcodes, search keywords/synonyms, and per-emoji skin-tone variant arrays;
   artwork comes from the system emoji font. `EMOJI_SYNONYM_OVERRIDES` in `app.js` adds
   curated synonyms on top of the generated keywords (for example `confetti` matches both
-  the party popper and the confetti ball). `state.prefs.emojiSkinTone` defaults to
-  `default` and accepts `light`, `medium-light`, `medium`, `medium-dark`, and `dark`.
-  The **Emoji skin tone** selector under **Settings → Appearance** controls it.
-  `emojiCharForEntry` swaps in the selected variant wherever picker options, suggestion
+  the party popper and the confetti ball). `emojiScore` ranks exact shortcode/name
+  matches and exact word matches in the name or shortcode above exact synonym-keyword
+  matches, so primary matches stay ahead of synonym-only results. `state.prefs.emojiSkinTone`
+  defaults to `default` and accepts `light`, `medium-light`, `medium`, `medium-dark`, and
+  `dark`. The **Emoji skin tone** setting under **Settings → Appearance** renders each
+  `EMOJI_SKIN_TONE_OPTIONS` entry as a circular `role="radio"` button showing the waving
+  hand in that tone (`👋`, `👋🏻`, `👋🏼`, `👋🏽`, `👋🏾`, `👋🏿`); the selected button gets
+  the accent outline like theme tiles via `.skin-tone-option.selected`, and
+  `syncSkinToneSelection` updates `aria-checked` through the `emoji-skin-tone` action.
+  No `<select>` dropdown is used. `emojiCharForEntry` swaps in the selected variant
+  wherever picker options, suggestion
   rows, and inserted/substituted emoji are rendered or inserted. The picker
   (`#emoji-picker`) opens above its toolbar button with category tabs, search, a
   scrollable grid, and Escape/outside-click dismissal. Category tabs hide while the
@@ -544,11 +551,14 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   draft debounce timer, captures a draft snapshot before the composer DOM can be cleared or
   replaced, chains after any in-flight draft save, saves the snapshot with
   `saveComposerDraft(composer, prebuiltDraft)`, and shows a **Draft saved to Gmail** toast
-  only when a save resolves successfully. It is called from `closeComposer` (not discard
-  paths), when opening Settings from an active composer, and from `openComposer` when
-  replacing an existing composer. `saveComposerDraft` resolves to `true` on success and
-  `false` on failure, stale sequence, or cancellation; send and draft deletion discard
-  paths never show the toast.
+  when the snapshot is saved or already matches the last successfully saved
+  `draftSignature`. Untouched initial content (`signature === composer.initialSignature`)
+  and save errors do not toast, so an autosaved new-email draft still notifies when
+  leaving for Settings or another destination. It is called from `closeComposer` (not
+  discard paths), when opening Settings from an active composer, and from `openComposer`
+  when replacing an existing composer. `saveComposerDraft` resolves to `true` on success
+  and `false` on failure, stale sequence, or cancellation; send and draft deletion
+  discard paths never show the toast.
 - Custom context menus replace on right-click: when `state.menuOpen` is true, the
   contextmenu handler records whether the event target was inside `.menu-popover` or
   `#menu-root` before calling `closeMenu` (the backdrop element detaches when the root is
@@ -878,8 +888,9 @@ empty reply drafts, the draft trash confirmation, reply recipient name preservat
 contact enrichment, the composer attachment shelf and its View/Delete actions, the
 attachment-mention prompt, composer formatting shortcuts, the link text field and default
 focus, emoji picker categories/search/clear button and colon shortcode suggestions,
-emoji skin-tone rendering and insertion, confetti synonym results, the draft saved toast
-on navigation, context menu right-click replacement and left-click absorption, Settings
+emoji skin-tone radio buttons, rendering, and insertion, confetti synonym ordering, the
+draft saved toast on navigation including already autosaved and new-email drafts,
+context menu right-click replacement and left-click absorption, Settings
 navigation, the six-step Google setup modal, client JSON import and replacement
 confirmation, missing-scope warnings, AI acknowledgement and summary-action gating,
 context menus, the summary popover, the mailto copy menu, and the image viewer.
