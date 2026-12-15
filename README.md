@@ -104,7 +104,9 @@ cd courier
 ```
 
 The window opens against the right edge of the desktop so it can sit beside a browser or
-chat window. For a terminal session with WebKit's inspector:
+chat window, then remembers its last position, size, and maximized state between launches
+(or restores it on screen if a monitor is disconnected). For a terminal session with
+WebKit's inspector:
 
 ```sh
 COURIER_DEV=1 ./run.sh
@@ -210,7 +212,7 @@ Courier keeps a tray icon so it can continue checking mail while the window is h
 Left-click the icon to open the window. Right-click it for the number of new emails since
 the window was last opened, each account, and Quit. Choosing an account opens that
 account's inbox. The application-menu icon also raises the running window instead of
-starting a second copy.
+starting a second copy, even when the window was hidden or minimized.
 
 **Settings → Window** controls what happens when the window is minimised or closed, and
 whether Courier starts at login:

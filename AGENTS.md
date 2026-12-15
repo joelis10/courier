@@ -824,14 +824,23 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - Dark client themes do not recolour HTML or picture email content; that stays on white
   paper. A plain main message follows the selected email content theme, which may be dark,
   even when a folded signature or quoted reply contains designed HTML.
-- The GTK window is placed against the right edge of the X screen after mapping so the
-  user can keep other work on the left. This is a one-time placement, not a window
-  manager replacement; the user can still move it.
+- The GTK window defaults to the right edge of the rightmost monitor so the user can keep
+  other work on the left, then remembers its last position, size, and maximized state in
+  the `window_geometry` setting. Configure events save the normal (unmaximized) rect with a
+  short debounce, and close/hide/quit flush immediately; maximized state never overwrites
+  the saved normal rect. On launch `parse_window_geometry`/`resolve_window_geometry`
+  validate the saved rect and clamp it into the largest intersecting monitor workarea, or
+  fall back to the right-edge placement if the old monitor is gone. Saved maximized windows
+  maximize after mapping via the one-time initial placement. This is not a window manager
+  replacement; the user can still move it.
 - Reading mode without a selected thread makes the list pane fill the workspace; the
   reader pane is hidden. Selecting a thread switches back to the full-width reader.
 - Courier uses a deprecated-but-available `Gtk.StatusIcon` for the tray. Left click calls
-  `show_window`, which deiconifies, refreshes state, triggers sync, and resets the unread
-  baseline. Right click builds a fresh menu with a disabled “N new emails since last
+  `show_window`, which reveals the window (`show_all`, then `deiconify`,
+  `present_with_time` with the X11 server timestamp when available, `raise_`, `focus`, and
+  a 90ms retry), refreshes state, triggers sync, and resets the unread baseline. The retry
+  and timestamp keep hidden/minimized windows from reopening behind other windows or
+  staying minimized. Right click builds a fresh menu with a disabled “N new emails since last
   opened” item, account items, and Quit. Account items call the page global
   `window.courierOpenAccount(id)`.
 - `closeBehavior` (tray/quit), `minimizeBehavior` (default/tray), and `loginStartup`
@@ -843,8 +852,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   skip autostart changes. `--minimized` starts with only the tray visible; foreground
   startup uses no flag. `install.sh --uninstall` removes the autostart entry too.
 - A Unix-domain single-instance socket lives under `$XDG_RUNTIME_DIR` (or `~/.cache`) with
-  a hash of the data directory in its name. A second launch sends `show` to the running
-  instance and exits before creating a database, server, window, or tray icon. The socket
+  a hash of the data directory in its name. `main()` probes it before creating the store;
+  `run_gui` also acquires it before starting the server/window, and `SingleInstance.start`
+  probes an existing socket instead of unlinking it, so two simultaneous launches cannot
+  steal each other's socket or open duplicate windows. A second launch sends `show` to the
+  running instance and exits before creating a database, server, window, or tray icon;
+  requests arriving during startup are held and shown once the window exists. The socket
   is removed on quit; stale sockets are cleaned on the next launch.
 - `app/notifications.py` owns desktop notifications. It polls the thread list every two
   seconds, baselines at startup, skips sent/spam/trash threads, and uses libnotify. The
@@ -957,7 +970,7 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 62 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+The 68 tests cover thread metadata extraction, plain-text fallback, inline/attachment
 parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates
 and label application/removal actions,
 account metadata, refresh intervals, user-label merging and label paging, Gmail label
@@ -966,7 +979,8 @@ persistence and reset, folder paging, older-page fetching with Gmail page tokens
 notification default actions, archived-mail filtering, self-sent filtering, outgoing-name
 and ID-token fallbacks, AI signature/quote cleaning, AI, Google-setup, forwarded-order,
 and emoji skin-tone preference defaults, AI notification gating, contact name resolution,
-custom view filtering/default clearing, release asset version matching and checksum
+custom view filtering/default clearing, window geometry parsing/restoration/offscreen
+fallback, live single-instance socket preservation, release asset version matching and checksum
 selection, download digest verification, installer command construction, refresh error
 classification, reauthorisation skipping, startup notification aggregation, account
 signature storage, and a full sync plus lazy thread load using a fake Gmail client.

@@ -17,6 +17,13 @@ from unittest import mock
 from app.ai import _strip_thinking, clean_email_body
 from app.notifications import NotificationMonitor
 from app.server import ApiHandler, _clean_ui_prefs, _outgoing_name
+from app.main import (
+    MIN_WINDOW_HEIGHT,
+    MIN_WINDOW_WIDTH,
+    SingleInstance,
+    parse_window_geometry,
+    resolve_window_geometry,
+)
 from app.gmail import (
     GMAIL_LABEL_COLORS,
     GmailClient,
@@ -1946,6 +1953,173 @@ class NotificationTests(unittest.TestCase):
         monitor._tick()
         self.assertEqual(sent[0][0], "2+ new notifications")
         self.assertFalse(monitor.startup)
+
+
+class MainWindowGeometryTests(unittest.TestCase):
+    MONITORS = [
+        {"x": 0, "y": 0, "width": 1920, "height": 1080},
+        {"x": 1920, "y": 0, "width": 1600, "height": 900},
+    ]
+
+    def test_parse_window_geometry_validates_saved_values(self):
+        parsed = parse_window_geometry(
+            json.dumps(
+                {
+                    "x": -1800,
+                    "y": 42,
+                    "width": 1200,
+                    "height": 800,
+                    "maximized": True,
+                }
+            )
+        )
+        self.assertEqual(
+            parsed,
+            {
+                "x": -1800,
+                "y": 42,
+                "width": 1200,
+                "height": 800,
+                "maximized": True,
+            },
+        )
+        self.assertIsNone(parse_window_geometry("{bad"))
+        self.assertIsNone(parse_window_geometry({"x": 0, "y": 0}))
+        self.assertIsNone(
+            parse_window_geometry(
+                {"x": 0, "y": 0, "width": MIN_WINDOW_WIDTH - 1, "height": 800}
+            )
+        )
+        self.assertIsNone(
+            parse_window_geometry(
+                {"x": 0, "y": 0, "width": 1200, "height": MIN_WINDOW_HEIGHT - 1}
+            )
+        )
+        self.assertIsNone(
+            parse_window_geometry(
+                {"x": True, "y": 0, "width": 1200, "height": 800}
+            )
+        )
+        self.assertIsNone(
+            parse_window_geometry(
+                {"x": float("nan"), "y": 0, "width": 1200, "height": 800}
+            )
+        )
+
+    def test_resolve_window_geometry_restores_valid_position(self):
+        saved = {
+            "x": 2060,
+            "y": 40,
+            "width": 1100,
+            "height": 760,
+            "maximized": True,
+        }
+        resolved = resolve_window_geometry(saved, self.MONITORS)
+        self.assertEqual(
+            resolved,
+            {
+                "x": 2060,
+                "y": 40,
+                "width": 1100,
+                "height": 760,
+                "maximized": True,
+            },
+        )
+
+    def test_resolve_window_geometry_clamps_partially_offscreen_window(self):
+        saved = {
+            "x": 1500,
+            "y": 200,
+            "width": 1200,
+            "height": 800,
+            "maximized": False,
+        }
+        resolved = resolve_window_geometry(saved, self.MONITORS)
+        self.assertEqual(resolved["x"], 1920)
+        self.assertEqual(resolved["y"], 100)
+        self.assertEqual(resolved["width"], 1200)
+        self.assertEqual(resolved["height"], 800)
+        saved = {
+            "x": -300,
+            "y": 500,
+            "width": 1200,
+            "height": 900,
+            "maximized": False,
+        }
+        resolved = resolve_window_geometry(saved, self.MONITORS)
+        self.assertEqual(resolved["x"], 0)
+        self.assertEqual(resolved["y"], 180)
+        self.assertEqual(resolved["width"], 1200)
+        self.assertEqual(resolved["height"], 900)
+
+    def test_resolve_window_geometry_resets_offscreen_window_to_right_monitor(self):
+        saved = {
+            "x": 5000,
+            "y": 5000,
+            "width": 1200,
+            "height": 800,
+            "maximized": False,
+        }
+        resolved = resolve_window_geometry(saved, self.MONITORS)
+        self.assertEqual(
+            resolved,
+            {
+                "x": 2116,
+                "y": 20,
+                "width": 1380,
+                "height": 880,
+                "maximized": False,
+            },
+        )
+        resolved = resolve_window_geometry(None, self.MONITORS)
+        self.assertEqual(resolved["x"], 2116)
+        self.assertEqual(resolved["y"], 20)
+        self.assertEqual(resolved["width"], 1380)
+        self.assertEqual(resolved["height"], 880)
+        self.assertFalse(resolved["maximized"])
+
+    def test_resolve_window_geometry_handles_small_displays_without_monitors(self):
+        small = [{"x": 0, "y": 0, "width": 1366, "height": 768}]
+        resolved = resolve_window_geometry(None, small)
+        self.assertEqual(resolved["width"], 1366)
+        self.assertEqual(resolved["height"], 768)
+        self.assertEqual(resolved["x"], 0)
+        self.assertEqual(resolved["y"], 0)
+        saved = {
+            "x": 100,
+            "y": 120,
+            "width": 1100,
+            "height": 700,
+            "maximized": False,
+        }
+        resolved = resolve_window_geometry(saved, [])
+        self.assertEqual(resolved["x"], 100)
+        self.assertEqual(resolved["y"], 120)
+
+    def test_single_instance_keeps_live_socket(self):
+        events = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "courier.sock"
+            first = SingleInstance(path, lambda: events.append("show"))
+            self.assertTrue(first.start())
+            try:
+                second = SingleInstance(path, lambda: events.append("second"))
+                self.assertFalse(second.start())
+                self.assertTrue(second.existing)
+                self.assertTrue(path.exists())
+                import socket as socket_module
+
+                with socket_module.socket(
+                    socket_module.AF_UNIX, socket_module.SOCK_STREAM
+                ) as client:
+                    client.connect(str(path))
+                    client.sendall(b"show\n")
+                deadline = time.monotonic() + 1.5
+                while not events and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(events, ["show"])
+            finally:
+                first.close()
 
 
 if __name__ == "__main__":

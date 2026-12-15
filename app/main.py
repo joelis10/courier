@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -57,22 +58,52 @@ class SingleInstance:
         self.server = None
         self.thread = None
         self.stop_event = threading.Event()
+        self.existing = False
+
+    def _socket_live(self) -> bool:
+        if not self.path.exists():
+            return False
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(0.5)
+                probe.connect(str(self.path))
+            return True
+        except OSError:
+            return False
 
     def start(self) -> bool:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                self.path.unlink()
-            except FileNotFoundError:
-                pass
-            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self.server.bind(str(self.path))
-            self.path.chmod(0o600)
-            self.server.listen(4)
-            self.server.settimeout(0.5)
         except OSError:
-            self.close()
             return False
+        server = None
+        for _attempt in range(2):
+            if self.path.exists():
+                if self._socket_live():
+                    self.existing = True
+                    return False
+                try:
+                    self.path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    return False
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                server.bind(str(self.path))
+                self.path.chmod(0o600)
+                server.listen(4)
+                server.settimeout(0.5)
+                break
+            except OSError:
+                server.close()
+                server = None
+                if self._socket_live():
+                    self.existing = True
+                    return False
+        if server is None:
+            return False
+        self.server = server
         self.thread = threading.Thread(
             target=self._serve, daemon=True, name="courier-instance"
         )
@@ -130,6 +161,181 @@ def run_headless(app: App) -> int:
     finally:
         app.stop()
     return 0
+
+
+MIN_WINDOW_WIDTH = 920
+MIN_WINDOW_HEIGHT = 600
+DEFAULT_WINDOW_WIDTH = 1380
+DEFAULT_WINDOW_HEIGHT = 880
+
+
+def parse_window_geometry(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(value, dict):
+        return None
+    numbers: dict[str, int] = {}
+    for key in ("x", "y", "width", "height"):
+        raw = value.get(key)
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            return None
+        if not math.isfinite(raw):
+            return None
+        numbers[key] = int(raw)
+    if not (-50000 <= numbers["x"] <= 50000):
+        return None
+    if not (-50000 <= numbers["y"] <= 50000):
+        return None
+    if not (MIN_WINDOW_WIDTH <= numbers["width"] <= 20000):
+        return None
+    if not (MIN_WINDOW_HEIGHT <= numbers["height"] <= 20000):
+        return None
+    return {
+        "x": numbers["x"],
+        "y": numbers["y"],
+        "width": numbers["width"],
+        "height": numbers["height"],
+        "maximized": value.get("maximized") is True,
+    }
+
+
+def _clean_monitors(monitors: Any) -> list[dict[str, int]]:
+    cleaned: list[dict[str, int]] = []
+    if not isinstance(monitors, (list, tuple)):
+        return cleaned
+    for monitor in monitors:
+        if not isinstance(monitor, dict):
+            continue
+        try:
+            x = int(monitor["x"])
+            y = int(monitor["y"])
+            width = int(monitor["width"])
+            height = int(monitor["height"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if width > 0 and height > 0:
+            cleaned.append(
+                {"x": x, "y": y, "width": width, "height": height}
+            )
+    return cleaned
+
+
+def _intersection_area(
+    first: dict[str, int], second: dict[str, int]
+) -> int:
+    left = max(first["x"], second["x"])
+    right = min(
+        first["x"] + first["width"], second["x"] + second["width"]
+    )
+    top = max(first["y"], second["y"])
+    bottom = min(
+        first["y"] + first["height"], second["y"] + second["height"]
+    )
+    if right <= left or bottom <= top:
+        return 0
+    return (right - left) * (bottom - top)
+
+
+def _clamp_window_rect(
+    rect: dict[str, int], workarea: dict[str, int]
+) -> dict[str, int]:
+    max_width = max(workarea["width"], MIN_WINDOW_WIDTH)
+    max_height = max(workarea["height"], MIN_WINDOW_HEIGHT)
+    width = min(rect["width"], max_width)
+    height = min(rect["height"], max_height)
+    width = max(width, min(MIN_WINDOW_WIDTH, max_width))
+    height = max(height, min(MIN_WINDOW_HEIGHT, max_height))
+    max_x = workarea["x"] + max(0, workarea["width"] - width)
+    max_y = workarea["y"] + max(0, workarea["height"] - height)
+    x = min(max(rect["x"], workarea["x"]), max_x)
+    y = min(max(rect["y"], workarea["y"]), max_y)
+    return {"x": x, "y": y, "width": width, "height": height}
+
+
+def resolve_window_geometry(
+    saved: dict[str, Any] | None, monitors: Any
+) -> dict[str, Any]:
+    workspaces = _clean_monitors(monitors)
+    maximized = bool(saved and saved.get("maximized"))
+    rect: dict[str, int] | None = None
+    if saved and workspaces:
+        best = None
+        best_area = 0
+        for workarea in workspaces:
+            area = _intersection_area(saved, workarea)
+            if area > best_area:
+                best_area = area
+                best = workarea
+        if best is not None:
+            rect = _clamp_window_rect(saved, best)
+    elif saved:
+        rect = {
+            "x": int(saved["x"]),
+            "y": int(saved["y"]),
+            "width": int(saved["width"]),
+            "height": int(saved["height"]),
+        }
+    if rect is None:
+        if workspaces:
+            target = max(workspaces, key=lambda workarea: workarea["x"])
+            width = min(
+                DEFAULT_WINDOW_WIDTH,
+                max(MIN_WINDOW_WIDTH, target["width"]),
+            )
+            height = min(
+                DEFAULT_WINDOW_HEIGHT,
+                max(MIN_WINDOW_HEIGHT, target["height"]),
+            )
+            x = target["x"] + max(0, target["width"] - width - 24)
+            y = target["y"] + max(0, min(60, target["height"] - height))
+        else:
+            x = 80
+            y = 60
+            width = DEFAULT_WINDOW_WIDTH
+            height = DEFAULT_WINDOW_HEIGHT
+        rect = {"x": x, "y": y, "width": width, "height": height}
+    return {**rect, "maximized": maximized}
+
+
+def get_monitor_workareas(window: Any) -> list[dict[str, int]]:
+    workareas: list[dict[str, int]] = []
+    try:
+        screen = window.get_screen()
+        display = screen.get_display() if screen else None
+        if not display:
+            return workareas
+        for index in range(display.get_n_monitors()):
+            monitor = display.get_monitor(index)
+            area = None
+            try:
+                area = monitor.get_workarea()
+            except Exception:
+                area = None
+            if (
+                area is None
+                or getattr(area, "width", 0) <= 0
+                or getattr(area, "height", 0) <= 0
+            ):
+                area = monitor.get_geometry()
+            if (
+                area
+                and getattr(area, "width", 0) > 0
+                and getattr(area, "height", 0) > 0
+            ):
+                workareas.append(
+                    {
+                        "x": int(area.x),
+                        "y": int(area.y),
+                        "width": int(area.width),
+                        "height": int(area.height),
+                    }
+                )
+    except Exception:
+        pass
+    return workareas
 
 
 def autostart_path() -> Path:
@@ -190,6 +396,11 @@ def run_gui(
         gi.require_version("Gdk", "3.0")
         gi.require_version("WebKit2", "4.1")
         from gi.repository import Gtk, Gdk, GLib, WebKit2, Gio
+        try:
+            gi.require_version("GdkX11", "3.0")
+            from gi.repository import GdkX11
+        except Exception:
+            GdkX11 = None
     except Exception as exc:  # pragma: no cover - environment failure
         print(
             "Courier needs GTK 3 and WebKitGTK 4.1 introspection files.\n"
@@ -199,10 +410,6 @@ def run_gui(
         )
         return 1
 
-    port = app.start()
-    url = f"http://127.0.0.1:{port}/?t={app.page_token}"
-    dev = os.environ.get("COURIER_DEV") == "1"
-
     GLib.set_prgname("courier")
     GLib.set_application_name("Courier")
     try:
@@ -210,10 +417,43 @@ def run_gui(
     except Exception:
         pass
 
+    instance_requests = {"show": False, "handler": None}
+
+    def request_instance_show() -> None:
+        instance_requests["show"] = True
+
+        def deliver() -> bool:
+            handler = instance_requests.get("handler")
+            if handler and instance_requests.get("show"):
+                instance_requests["show"] = False
+                handler()
+            return False
+
+        GLib.idle_add(deliver)
+
+    instance = None
+    try:
+        instance = SingleInstance(
+            instance_socket_path(app.data_dir), request_instance_show
+        )
+        if not instance.start():
+            if instance.existing:
+                notify_existing(app.data_dir)
+                return 0
+            app.log("single-instance socket unavailable")
+            instance = None
+    except Exception as exc:
+        app.log(f"single-instance socket failed: {exc!r}")
+        instance = None
+
+    port = app.start()
+    url = f"http://127.0.0.1:{port}/?t={app.page_token}"
+    dev = os.environ.get("COURIER_DEV") == "1"
+
     window = Gtk.Window()
     window.set_title("Courier")
-    window.set_default_size(1380, 880)
-    window.set_size_request(920, 600)
+    window.set_default_size(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+    window.set_size_request(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
     window.set_role("courier")
     icon = Path(__file__).resolve().parent / "web" / "icon.svg"
     if icon.exists():
@@ -221,6 +461,29 @@ def run_gui(
             window.set_icon_from_file(str(icon))
         except Exception:
             pass
+    try:
+        saved_window_geometry = parse_window_geometry(
+            app.store.get_setting("window_geometry")
+        )
+    except Exception:
+        saved_window_geometry = None
+    initial_window_geometry = resolve_window_geometry(
+        saved_window_geometry, get_monitor_workareas(window)
+    )
+    window.set_default_size(
+        initial_window_geometry["width"], initial_window_geometry["height"]
+    )
+    try:
+        window.move(
+            initial_window_geometry["x"], initial_window_geometry["y"]
+        )
+    except Exception:
+        pass
+    try:
+        window.set_accept_focus(True)
+        window.set_focus_on_map(True)
+    except Exception:
+        pass
 
     webview = WebKit2.WebView()
     try:
@@ -731,7 +994,219 @@ def run_gui(
     tray_icon = None
     tray_menu = None
     tray_available = False
-    instance = None
+    window_geometry = {
+        "rect": {
+            "x": initial_window_geometry["x"],
+            "y": initial_window_geometry["y"],
+            "width": initial_window_geometry["width"],
+            "height": initial_window_geometry["height"],
+        },
+        "maximized": bool(initial_window_geometry.get("maximized")),
+        "saved": "",
+        "save_timer": None,
+        "placement_timer": None,
+        "placement_applied": False,
+        "present_timer": None,
+    }
+    try:
+        window_geometry["saved"] = app.store.get_setting("window_geometry") or ""
+    except Exception:
+        pass
+
+    def activation_timestamp() -> int:
+        try:
+            gdk_window = window.get_window()
+            if gdk_window is not None and GdkX11 is not None:
+                timestamp = int(GdkX11.x11_get_server_time(gdk_window))
+                if timestamp:
+                    return timestamp
+        except Exception:
+            pass
+        try:
+            timestamp = int(Gtk.get_current_event_time())
+            if timestamp:
+                return timestamp
+        except Exception:
+            pass
+        try:
+            return int(Gdk.CURRENT_TIME)
+        except Exception:
+            return 0
+
+    def capture_window_geometry() -> None:
+        try:
+            gdk_window = window.get_window()
+            if gdk_window is None:
+                return
+            state = gdk_window.get_state()
+            if state & Gdk.WindowState.WITHDRAWN:
+                return
+            maximized = bool(window.is_maximized()) or bool(
+                state & Gdk.WindowState.MAXIMIZED
+            )
+            if (
+                not window_geometry["placement_applied"]
+                and initial_window_geometry.get("maximized")
+            ):
+                maximized = True
+            window_geometry["maximized"] = maximized
+            if maximized or (state & Gdk.WindowState.FULLSCREEN):
+                return
+            x, y = window.get_position()
+            width, height = window.get_size()
+            if width < MIN_WINDOW_WIDTH or height < MIN_WINDOW_HEIGHT:
+                return
+            window_geometry["rect"] = {
+                "x": int(x),
+                "y": int(y),
+                "width": int(width),
+                "height": int(height),
+            }
+        except Exception:
+            pass
+
+    def save_window_geometry_now() -> None:
+        timer = window_geometry.get("save_timer")
+        if timer:
+            try:
+                GLib.source_remove(timer)
+            except Exception:
+                pass
+            window_geometry["save_timer"] = None
+        capture_window_geometry()
+        rect = window_geometry["rect"]
+        payload = json.dumps(
+            {
+                "x": int(rect["x"]),
+                "y": int(rect["y"]),
+                "width": int(rect["width"]),
+                "height": int(rect["height"]),
+                "maximized": bool(window_geometry["maximized"]),
+            },
+            separators=(",", ":"),
+        )
+        if payload == window_geometry.get("saved"):
+            return
+        try:
+            app.store.set_setting("window_geometry", payload)
+            window_geometry["saved"] = payload
+        except Exception as exc:
+            app.log(f"could not save window geometry: {exc!r}")
+
+    def flush_window_geometry() -> bool:
+        window_geometry["save_timer"] = None
+        save_window_geometry_now()
+        return False
+
+    def schedule_window_geometry_save() -> None:
+        timer = window_geometry.get("save_timer")
+        if timer:
+            try:
+                GLib.source_remove(timer)
+            except Exception:
+                pass
+        window_geometry["save_timer"] = GLib.timeout_add(
+            260, flush_window_geometry
+        )
+
+    def on_window_configure(_widget, _event) -> bool:
+        schedule_window_geometry_save()
+        return False
+
+    def on_window_geometry_state(_widget, event) -> bool:
+        try:
+            maximized = bool(
+                event.new_window_state & Gdk.WindowState.MAXIMIZED
+            )
+            if maximized != window_geometry["maximized"]:
+                window_geometry["maximized"] = maximized
+                schedule_window_geometry_save()
+        except Exception:
+            pass
+        return False
+
+    def apply_initial_window_placement() -> bool:
+        window_geometry["placement_timer"] = None
+        if quitting or window_geometry["placement_applied"]:
+            return False
+        window_geometry["placement_applied"] = True
+        try:
+            if initial_window_geometry.get("maximized"):
+                if not window.is_maximized():
+                    window.maximize()
+            else:
+                position = window.get_position()
+                size = window.get_size()
+                target_position = (
+                    initial_window_geometry["x"],
+                    initial_window_geometry["y"],
+                )
+                target_size = (
+                    initial_window_geometry["width"],
+                    initial_window_geometry["height"],
+                )
+                if position != target_position:
+                    window.move(*target_position)
+                if size != target_size:
+                    window.resize(*target_size)
+        except Exception:
+            pass
+        return False
+
+    def present_window_retry() -> bool:
+        window_geometry["present_timer"] = None
+        if quitting or not window.get_visible():
+            return False
+        try:
+            window.deiconify()
+            timestamp = activation_timestamp()
+            window.present_with_time(timestamp)
+            gdk_window = window.get_window()
+            if gdk_window is not None:
+                gdk_window.raise_()
+                gdk_window.focus(timestamp)
+        except Exception:
+            pass
+        return False
+
+    def schedule_present_retry() -> None:
+        timer = window_geometry.get("present_timer")
+        if timer:
+            try:
+                GLib.source_remove(timer)
+            except Exception:
+                pass
+        window_geometry["present_timer"] = GLib.timeout_add(
+            90, present_window_retry
+        )
+
+    def reveal_window() -> None:
+        window.show_all()
+        try:
+            window.deiconify()
+            timestamp = activation_timestamp()
+            window.present_with_time(timestamp)
+            gdk_window = window.get_window()
+            if gdk_window is not None:
+                gdk_window.raise_()
+                gdk_window.focus(timestamp)
+        except Exception:
+            try:
+                window.present()
+            except Exception:
+                pass
+        if (
+            not window_geometry["placement_applied"]
+            and not window_geometry.get("placement_timer")
+        ):
+            window_geometry["placement_timer"] = GLib.timeout_add(
+                80, apply_initial_window_placement
+            )
+        schedule_present_retry()
+
+    window.connect("configure-event", on_window_configure)
+    window.connect("window-state-event", on_window_geometry_state)
+
     monitor = NotificationMonitor(
         app,
         icon,
@@ -829,9 +1304,7 @@ def run_gui(
 
     def show_window(account_id: str | None = None) -> None:
         try:
-            window.deiconify()
-            window.show_all()
-            window.present()
+            reveal_window()
         except Exception:
             return
         mark_opened()
@@ -881,17 +1354,15 @@ def run_gui(
         # and account context exist before the thread fetch starts.
         GLib.timeout_add(320, apply_thread)
 
-    try:
-        instance = SingleInstance(
-            instance_socket_path(app.data_dir),
-            lambda: GLib.idle_add(show_window),
-        )
-        if not instance.start():
-            app.log("single-instance socket unavailable")
-            instance = None
-    except Exception as exc:
-        app.log(f"single-instance socket failed: {exc!r}")
-        instance = None
+    instance_requests["handler"] = show_window
+    if instance_requests.get("show"):
+        instance_requests["show"] = False
+
+        def deliver_pending_show() -> bool:
+            show_window()
+            return False
+
+        GLib.idle_add(deliver_pending_show)
 
     def account_menu_label(account: dict) -> str:
         name = account.get("username") or account.get("email") or "Account"
@@ -942,6 +1413,7 @@ def run_gui(
         if quitting:
             return
         quitting = True
+        save_window_geometry_now()
         try:
             sync_autostart(_load_ui_prefs(app.store).get("loginStartup", "off"))
         except Exception:
@@ -1021,6 +1493,7 @@ def run_gui(
     GLib.timeout_add(2000, check_autostart)
 
     def on_delete(_widget, _event):
+        save_window_geometry_now()
         try:
             behavior = _load_ui_prefs(app.store).get("closeBehavior", "tray")
         except Exception:
@@ -1044,7 +1517,12 @@ def run_gui(
             except Exception:
                 behavior = "default"
             if behavior == "tray" and tray_available:
-                GLib.idle_add(window.hide)
+                def hide_to_tray() -> bool:
+                    save_window_geometry_now()
+                    window.hide()
+                    return False
+
+                GLib.idle_add(hide_to_tray)
                 return True
         return False
 
@@ -1076,27 +1554,12 @@ def run_gui(
     if minimized and tray_available:
         window.hide()
     else:
-        window.show_all()
-        mark_opened()
-
-    def place_on_right():
         try:
-            screen = window.get_screen()
-            display = screen.get_display() if screen else None
-            if display and display.get_n_monitors() > 0:
-                monitors = [
-                    display.get_monitor(index).get_geometry()
-                    for index in range(display.get_n_monitors())
-                ]
-                target = max(monitors, key=lambda geometry: geometry.x)
-                width = window.get_size()[0] or 1380
-                x = max(target.x, target.x + target.width - width - 24)
-                window.move(x, target.y + 60)
+            reveal_window()
         except Exception:
             pass
-        return False
+        mark_opened()
 
-    GLib.timeout_add(80, place_on_right)
     Gtk.main()
     if restart_requested:
         app.log("restarting Courier after update")
