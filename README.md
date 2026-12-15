@@ -279,8 +279,9 @@ Notification settings include:
   Clicking a checked label, or dragging onto a label already applied to the dragged mail,
   removes it. Account-specific labels accept only that account's mail; merged All accounts
   labels work when every affected account has the label. Drag cards onto the sidebar's
-  Inbox, Starred, Archive, Spam, or Trash rows to move or star them, and dragging multiple
-  selected emails shows a compact **N emails** bubble.
+  Inbox, Starred, Archive, Spam, or Trash rows to move or star them, with a count-aware
+  toast; dragging multiple selected emails leaves blank spaces while the cards collect
+  into an **N emails** bubble around the cursor.
   Ctrl-click selects multiple emails without opening their threads; if a thread is already
   open, it stays open as the first selected email, while Ctrl-clicking from an empty reader
   selects without opening one. Right-click a selected email for a menu titled with the

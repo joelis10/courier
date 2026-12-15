@@ -8533,7 +8533,7 @@ async function actOnThread(action, options = {}) {
 
 async function actOnThreads(action, threads) {
   const list = (threads || []).filter(Boolean);
-  if (!list.length) return;
+  if (!list.length) return 0;
   const keys = new Set(list.map((thread) => thread.key));
   const results = await Promise.allSettled(
     list.map(async (thread) => {
@@ -8545,8 +8545,10 @@ async function actOnThreads(action, threads) {
     })
   );
   let failure = null;
+  let updated = 0;
   for (const result of results) {
     if (result.status === "fulfilled") {
+      updated += 1;
       const { thread, data } = result.value;
       if (data.thread) {
         setThreadLocal(thread.account_id, thread.id, data.thread);
@@ -8590,6 +8592,7 @@ async function actOnThreads(action, threads) {
     toast(failure.message || "Could not update some emails", true);
     await loadThreads({ quiet: true });
   }
+  return updated;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -8812,7 +8815,15 @@ async function setLabelOnThreads(threads, label, remove = false) {
       true
     );
   } else if (changed) {
-    toast(remove ? `Removed ${label.name}` : `Applied ${label.name}`);
+    if (changed > 1) {
+      toast(
+        remove
+          ? `Removed labels for ${changed} emails`
+          : `Added labels for ${changed} emails`
+      );
+    } else {
+      toast(remove ? `Removed ${label.name}` : `Applied ${label.name}`);
+    }
   }
 }
 
@@ -8826,9 +8837,9 @@ const THREAD_DROP_FOLDER_ACTIONS = {
 
 function clearThreadDrag() {
   state.threadDrag = null;
-  $$(".thread-row.dragging-email, .thread-row.drag-collecting").forEach(
+  $$(".thread-row.dragging-email, .thread-row.drag-source-blank").forEach(
     (row) => {
-      row.classList.remove("dragging-email", "drag-collecting");
+      row.classList.remove("dragging-email", "drag-source-blank");
     }
   );
   $$(
@@ -8836,6 +8847,7 @@ function clearThreadDrag() {
   ).forEach((row) => {
     row.classList.remove("drag-label-target", "drag-folder-target");
   });
+  $$(".thread-drag-card").forEach((card) => card.remove());
 }
 
 function threadDragTargets() {
@@ -8918,11 +8930,11 @@ function handleThreadDragOver(event) {
   hit.row.classList.add(activeClass);
 }
 
-function threadDragBubble(count, className) {
-  const bubble = document.createElement("div");
-  bubble.className = className;
-  bubble.textContent = `${count} emails`;
-  return bubble;
+function threadDragGhost(count) {
+  const ghost = document.createElement("div");
+  ghost.className = "thread-drag-ghost";
+  ghost.textContent = `${count} emails`;
+  return ghost;
 }
 
 function startThreadDragVisual(threadRow, count, event) {
@@ -8933,22 +8945,56 @@ function startThreadDragVisual(threadRow, count, event) {
     )
   );
   const rows = selectedRows.length ? selectedRows : [threadRow];
-  for (const row of rows) row.classList.add("drag-collecting");
-  const bubble = threadDragBubble(count, "thread-drag-bubble");
-  const rect = threadRow.getBoundingClientRect();
-  const x = event.clientX || rect.left + 24;
-  const y = event.clientY || rect.top + 14;
-  bubble.style.left = `${Math.max(8, x + 10)}px`;
-  bubble.style.top = `${Math.max(8, y - 12)}px`;
-  document.body.appendChild(bubble);
-  setTimeout(() => bubble.remove(), 480);
-  const ghost = threadDragBubble(count, "thread-drag-ghost");
+  const sourceRect = threadRow.getBoundingClientRect();
+  const cursorX = event.clientX || sourceRect.left + 24;
+  const cursorY = event.clientY || sourceRect.top + 14;
+  rows.forEach((row, index) => {
+    const rowRect = row.getBoundingClientRect();
+    const clone = row.cloneNode(true);
+    clone.classList.remove(
+      "selected",
+      "dragging-email",
+      "drag-source-blank"
+    );
+    clone.classList.add("thread-drag-card");
+    clone.setAttribute("aria-hidden", "true");
+    clone.style.left = `${rowRect.left}px`;
+    clone.style.top = `${rowRect.top}px`;
+    clone.style.width = `${rowRect.width}px`;
+    clone.style.height = `${rowRect.height}px`;
+    document.body.appendChild(clone);
+    row.classList.add("drag-source-blank");
+    const dx = cursorX - (rowRect.left + rowRect.width / 2);
+    const dy = cursorY - (rowRect.top + rowRect.height / 2);
+    if (typeof clone.animate === "function") {
+      const animation = clone.animate(
+        [
+          { transform: "translate(0, 0) scale(1)", opacity: 1 },
+          {
+            transform: `translate(${dx}px, ${dy}px) scale(0.08)`,
+            opacity: 0.15,
+          },
+        ],
+        {
+          duration: 240,
+          delay: index * 22,
+          easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+          fill: "forwards",
+        }
+      );
+      animation.addEventListener("finish", () => clone.remove());
+      setTimeout(() => clone.remove(), 340 + index * 22);
+    } else {
+      clone.remove();
+    }
+  });
+  const ghost = threadDragGhost(count);
   ghost.style.left = "-1000px";
   ghost.style.top = "-1000px";
   document.body.appendChild(ghost);
   void ghost.offsetWidth;
   if (event.dataTransfer) {
-    event.dataTransfer.setDragImage(ghost, 22, 16);
+    event.dataTransfer.setDragImage(ghost, 16, 16);
   }
   setTimeout(() => ghost.remove(), 0);
 }
@@ -8959,7 +9005,25 @@ async function dropThreadOnTarget(event) {
   if (!hit) return;
   event.preventDefault();
   if (hit.kind === "folder") {
-    await actOnThreads(hit.action, hit.threads);
+    const updated = await actOnThreads(hit.action, hit.threads);
+    if (updated && updated === hit.threads.length) {
+      const count = updated;
+      let message = "";
+      if (hit.action === "inbox") {
+        message = count > 1 ? `Moved ${count} emails to Inbox` : "Moved to Inbox";
+      } else if (hit.action === "star") {
+        message = count > 1 ? `Starred ${count} emails` : "Starred";
+      } else if (hit.action === "archive") {
+        message = count > 1 ? `Archived ${count} emails` : "Archived";
+      } else if (hit.action === "spam") {
+        message =
+          count > 1 ? `Marked ${count} emails as spam` : "Marked as spam";
+      } else if (hit.action === "trash") {
+        message =
+          count > 1 ? `Moved ${count} emails to Trash` : "Moved to Trash";
+      }
+      if (message) toast(message);
+    }
     return;
   }
   const allApplied = hit.threads.every((thread) => {
@@ -12412,10 +12476,13 @@ function bindEvents() {
           ? Array.from(state.threadSelection)
           : [key];
       state.threadDrag = { keys };
-      threadRow.classList.add("dragging-email");
-      startThreadDragVisual(threadRow, keys.length, event);
+      if (keys.length > 1) {
+        startThreadDragVisual(threadRow, keys.length, event);
+      } else {
+        threadRow.classList.add("dragging-email");
+      }
       if (event.dataTransfer) {
-        event.dataTransfer.effectAllowed = "copy";
+        event.dataTransfer.effectAllowed = "copyMove";
         event.dataTransfer.setData("text/plain", `courier-thread:${key}`);
       }
       return;
@@ -12466,16 +12533,7 @@ function bindEvents() {
   });
 
   document.addEventListener("dragleave", (event) => {
-    if (state.threadDrag) {
-      const row = event.target.closest?.(
-        ".folder-row[data-folder], .account-label-row[data-label-account]"
-      );
-      if (!row) return;
-      const related = event.relatedTarget;
-      if (related && row.contains(related)) return;
-      row.classList.remove("drag-label-target", "drag-folder-target");
-      return;
-    }
+    if (state.threadDrag) return;
     if (!state.labelDrag) return;
     const row = event.target.closest?.(
       ".account-label-row[draggable='true']"
