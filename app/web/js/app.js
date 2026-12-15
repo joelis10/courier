@@ -1,4 +1,5 @@
 import { brandMark, icon, LABEL_ICONS } from "./icons.js";
+import { EMOJI, EMOJI_CATEGORIES, EMOJI_QUICK_DEFAULT } from "./emoji-data.js";
 import {
   EMAIL_THEMES,
   clearImageAllowances,
@@ -199,6 +200,8 @@ const state = {
   labelEditorKeyHandler: null,
   labelDrag: null,
   labelClickLockedUntil: 0,
+  emojiPicker: null,
+  emojiSuggest: null,
   expandedAccounts: new Set(["all"]),
   expandedLabelLists: new Set(),
   accountFilter: null,
@@ -277,6 +280,52 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 const TOKEN_HEADER = "X-Courier-Token";
+
+function normalizeEmojiText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[_+\-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+const EMOJI_ENTRIES = EMOJI.map(
+  ([char, name, shortcodeText, keywordText, category], index) => {
+    const shortcodes = shortcodeText ? shortcodeText.split("|") : [];
+    const keywords = keywordText ? keywordText.split("|") : [];
+    return {
+      char,
+      name,
+      category,
+      index,
+      shortcodes,
+      shortcodesLower: shortcodes.map((value) => value.toLowerCase()),
+      shortcodesNorm: shortcodes.map(normalizeEmojiText),
+      nameLower: name.toLowerCase(),
+      nameNorm: normalizeEmojiText(name),
+      keywordsNorm: keywords.map(normalizeEmojiText).filter(Boolean),
+    };
+  }
+);
+const EMOJI_BY_CATEGORY = new Map(EMOJI_CATEGORIES.map(([id]) => [id, []]));
+for (const entry of EMOJI_ENTRIES) {
+  if (!EMOJI_BY_CATEGORY.has(entry.category)) continue;
+  EMOJI_BY_CATEGORY.get(entry.category).push(entry);
+}
+const EMOJI_BY_CHAR = new Map(
+  EMOJI_ENTRIES.map((entry) => [entry.char, entry])
+);
+const EMOJI_BY_SHORTCODE = new Map();
+for (const entry of EMOJI_ENTRIES) {
+  for (const code of [...entry.shortcodesLower, ...entry.shortcodesNorm]) {
+    if (code && !EMOJI_BY_SHORTCODE.has(code)) {
+      EMOJI_BY_SHORTCODE.set(code, entry);
+    }
+  }
+}
+const EMOJI_DEFAULT_SUGGESTIONS = EMOJI_QUICK_DEFAULT.map((char) =>
+  EMOJI_BY_CHAR.get(char)
+).filter(Boolean);
 
 function esc(value) {
   return String(value ?? "")
@@ -2841,27 +2890,31 @@ function composerHtml(composer) {
           14
         )}</button>
         <span class="toolbar-divider" aria-hidden="true"></span>
-        <button type="button" class="format-btn" data-format="bold" aria-label="Bold" title="Bold">${icon(
+        <button type="button" class="format-btn" data-format="bold" aria-label="Bold" title="Bold (Ctrl+B)">${icon(
           "bold",
           14
         )}</button>
-        <button type="button" class="format-btn" data-format="italic" aria-label="Italic" title="Italic">${icon(
+        <button type="button" class="format-btn" data-format="italic" aria-label="Italic" title="Italic (Ctrl+I)">${icon(
           "italic",
           14
         )}</button>
-        <button type="button" class="format-btn" data-format="underline" aria-label="Underline" title="Underline">${icon(
+        <button type="button" class="format-btn" data-format="underline" aria-label="Underline" title="Underline (Ctrl+U)">${icon(
           "underline",
           14
         )}</button>
-        <button type="button" class="format-btn" data-format="insertUnorderedList" aria-label="Bulleted list" title="Bulleted list">${icon(
+        <button type="button" class="format-btn" data-format="insertUnorderedList" aria-label="Bulleted list" title="Bulleted list (Ctrl+Shift+8)">${icon(
           "list",
           14
         )}</button>
-        <button type="button" class="format-btn" data-format="createLink" aria-label="Insert link" title="Insert link">${icon(
+        <button type="button" class="format-btn" data-format="createLink" aria-label="Insert link" title="Insert link (Ctrl+K)">${icon(
           "link",
           14
         )}</button>
-        <button type="button" class="format-btn" data-action="composer-inline-image" aria-label="Insert image" title="Insert image">${icon(
+        <button type="button" class="format-btn" data-action="composer-emoji" data-emoji-button aria-label="Insert emoji" title="Insert emoji (Ctrl+Shift+E)">${icon(
+          "smile",
+          14
+        )}</button>
+        <button type="button" class="format-btn" data-action="composer-inline-image" aria-label="Insert image" title="Insert image (Ctrl+Shift+I)">${icon(
           "image",
           14
         )}</button>
@@ -2891,6 +2944,10 @@ function composerHtml(composer) {
 function renderComposer() {
   const host = $("#composer");
   const composer = state.composer;
+  if (state.emojiPicker || state.emojiSuggest) {
+    closeEmojiPicker();
+    closeEmojiSuggestions();
+  }
   clearComposerImageSelection();
   closeContactMenu();
   if (!composer) {
@@ -5403,27 +5460,31 @@ function signatureFormatBarHtml() {
       14
     )}</button>
     <span class="toolbar-divider" aria-hidden="true"></span>
-    <button type="button" class="format-btn" data-signature-format="bold" aria-label="Bold" title="Bold">${icon(
+    <button type="button" class="format-btn" data-signature-format="bold" aria-label="Bold" title="Bold (Ctrl+B)">${icon(
       "bold",
       14
     )}</button>
-    <button type="button" class="format-btn" data-signature-format="italic" aria-label="Italic" title="Italic">${icon(
+    <button type="button" class="format-btn" data-signature-format="italic" aria-label="Italic" title="Italic (Ctrl+I)">${icon(
       "italic",
       14
     )}</button>
-    <button type="button" class="format-btn" data-signature-format="underline" aria-label="Underline" title="Underline">${icon(
+    <button type="button" class="format-btn" data-signature-format="underline" aria-label="Underline" title="Underline (Ctrl+U)">${icon(
       "underline",
       14
     )}</button>
-    <button type="button" class="format-btn" data-signature-format="insertUnorderedList" aria-label="Bulleted list" title="Bulleted list">${icon(
+    <button type="button" class="format-btn" data-signature-format="insertUnorderedList" aria-label="Bulleted list" title="Bulleted list (Ctrl+Shift+8)">${icon(
       "list",
       14
     )}</button>
-    <button type="button" class="format-btn" data-signature-format="createLink" aria-label="Insert link" title="Insert link">${icon(
+    <button type="button" class="format-btn" data-signature-format="createLink" aria-label="Insert link" title="Insert link (Ctrl+K)">${icon(
       "link",
       14
     )}</button>
-    <button type="button" class="format-btn" data-signature-action="inline-image" aria-label="Insert image" title="Insert image">${icon(
+    <button type="button" class="format-btn" data-signature-action="emoji" data-emoji-button aria-label="Insert emoji" title="Insert emoji (Ctrl+Shift+E)">${icon(
+      "smile",
+      14
+    )}</button>
+    <button type="button" class="format-btn" data-signature-action="inline-image" aria-label="Insert image" title="Insert image (Ctrl+Shift+I)">${icon(
       "image",
       14
     )}</button>`;
@@ -5450,6 +5511,7 @@ function signatureEditorModalHtml(account) {
       <div class="format-bar signature-format-bar">${signatureFormatBarHtml()}</div>
       <input type="file" class="signature-inline-image" accept="image/*" hidden>
       <div class="signature-link-row" hidden>
+        <input class="signature-link-text" type="text" autocomplete="off" spellcheck="false" placeholder="Text (optional)" aria-label="Link text">
         <input class="signature-link-input" type="text" autocomplete="off" spellcheck="false" placeholder="https://" aria-label="Link URL">
         <button type="button" class="btn" data-action="signature-link-insert">Insert</button>
         <button type="button" class="btn ghost" data-action="signature-link-cancel">Cancel</button>
@@ -5545,6 +5607,8 @@ function openSignatureEditor() {
 }
 
 function closeSignatureEditor() {
+  closeEmojiPicker();
+  closeEmojiSuggestions();
   clearSignatureImageSelection();
   stopSignaturePaperObserver();
   if (state.signatureEditor) {
@@ -5651,6 +5715,8 @@ function handleSignatureModalClick(event) {
     event.stopPropagation();
     if (action.dataset.signatureAction === "inline-image") {
       void chooseSignatureInlineImage();
+    } else if (action.dataset.signatureAction === "emoji") {
+      openEmojiPicker(action, "signature");
     }
     return;
   }
@@ -5670,6 +5736,13 @@ function handleSignatureModalClick(event) {
 }
 
 function handleSignatureKeydown(event) {
+  if (
+    state.emojiSuggest &&
+    event.target.closest?.(".signature-editor") &&
+    handleEmojiSuggestionKeydown(event, "signature")
+  ) {
+    return;
+  }
   if (event.key === "Escape") {
     const discard = $(".signature-discard-overlay");
     if (discard) {
@@ -5690,28 +5763,32 @@ function handleSignatureKeydown(event) {
     requestCloseSignatureEditor();
     return;
   }
-  if (
-    event.target.closest?.(".signature-editor") &&
-    (event.ctrlKey || event.metaKey) &&
-    !event.altKey
-  ) {
-    const key = event.key.toLowerCase();
-    if (key === "z") {
+  if (event.target.closest?.(".signature-editor")) {
+    const shortcut = formatShortcutCommand(event);
+    if (shortcut) {
       event.preventDefault();
       event.stopPropagation();
-      applySignatureFormat(event.shiftKey ? "redo" : "undo", false);
-      return;
-    }
-    if (key === "y") {
-      event.preventDefault();
-      event.stopPropagation();
-      applySignatureFormat("redo", false);
+      if (shortcut === "emoji") {
+        closeEmojiSuggestions();
+        const button = $(
+          ".signature-format-bar [data-signature-action='emoji']"
+        );
+        if (button) openEmojiPicker(button, "signature");
+        return;
+      }
+      if (shortcut === "image") {
+        closeEmojiSuggestions();
+        closeEmojiPicker();
+        void chooseSignatureInlineImage();
+        return;
+      }
+      applySignatureFormat(shortcut, false);
       return;
     }
   }
   if (
     event.key === "Enter" &&
-    event.target.matches?.(".signature-link-input")
+    event.target.matches?.(".signature-link-input, .signature-link-text")
   ) {
     event.preventDefault();
     event.stopPropagation();
@@ -5733,6 +5810,7 @@ function handleSignatureInput(event) {
     if (state.signatureEditor.selectedImage) clearSignatureImageSelection();
     state.signatureEditor.html =
       event.target.closest(".signature-editor").innerHTML;
+    updateEmojiShortcodeSuggestions("signature");
   }
 }
 
@@ -5761,19 +5839,19 @@ async function handleSignaturePaste(event) {
 function applySignatureFormat(command, restoreSelection = false) {
   const editor = signatureEditorElement();
   if (!editor) return;
+  closeEmojiSuggestions();
   if (command === "createLink") {
+    closeEmojiPicker();
+    if (restoreSelection && state.signatureEditor?.selectionRange) {
+      restoreEditorRange(editor, state.signatureEditor.selectionRange);
+    }
     openSignatureLinkRow();
     return;
   }
+  closeEmojiPicker();
   editor.focus();
   if (restoreSelection && state.signatureEditor?.selectionRange) {
-    try {
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(state.signatureEditor.selectionRange);
-    } catch (error) {
-      /* Ignore a stale selection. */
-    }
+    restoreEditorRange(editor, state.signatureEditor.selectionRange);
   }
   document.execCommand(command, false, null);
   if (state.signatureEditor) state.signatureEditor.html = editor.innerHTML;
@@ -5782,8 +5860,9 @@ function applySignatureFormat(command, restoreSelection = false) {
 function openSignatureLinkRow() {
   const editor = signatureEditorElement();
   const row = $(".signature-link-row");
+  const textInput = $(".signature-link-text");
   const input = $(".signature-link-input");
-  if (!editor || !row || !input) return;
+  if (!editor || !row || !input || !textInput) return;
   const selection = window.getSelection();
   if (
     selection &&
@@ -5794,7 +5873,11 @@ function openSignatureLinkRow() {
   } else {
     state.signatureEditor.linkRange = null;
   }
+  const selectedText = state.signatureEditor.linkRange
+    ? state.signatureEditor.linkRange.toString().trim()
+    : "";
   row.hidden = false;
+  textInput.value = selectedText;
   input.value = "";
   input.focus();
 }
@@ -5806,25 +5889,23 @@ function hideSignatureLinkRow() {
 }
 
 function insertSignatureLink() {
+  const textInput = $(".signature-link-text");
   const input = $(".signature-link-input");
   const editor = signatureEditorElement();
   if (!input || !editor || !state.signatureEditor) return;
-  let href = input.value.trim();
-  if (!href || /^javascript:/i.test(href)) return;
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) href = `https://${href}`;
-  editor.focus();
-  const range = state.signatureEditor.linkRange;
-  if (range) {
-    try {
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-    } catch (error) {
-      /* Ignore stale selections. */
-    }
+  const normalized = normalizeLinkHref(input.value);
+  if (normalized.error) {
+    setSignatureEditorStatus(normalized.error, true);
+    input.focus();
+    return;
   }
-  document.execCommand("createLink", false, href);
-  state.signatureEditor.html = editor.innerHTML;
+  setSignatureEditorStatus("");
+  insertLinkIntoEditor(
+    "signature",
+    state.signatureEditor.linkRange,
+    textInput?.value || "",
+    normalized.href
+  );
   hideSignatureLinkRow();
 }
 
@@ -9848,6 +9929,766 @@ async function removeAccount(accountId) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Rich text links                                                            */
+/* -------------------------------------------------------------------------- */
+
+function editorElementForTarget(target) {
+  if (target === "composer") return $("#composer .composer-editor");
+  if (target === "signature") return signatureEditorElement();
+  return null;
+}
+
+function editorSelectionRange(editor) {
+  if (!editor) return null;
+  const selection = window.getSelection();
+  if (
+    !selection ||
+    !selection.rangeCount ||
+    !editor.contains(selection.anchorNode) ||
+    !editor.contains(selection.focusNode)
+  ) {
+    return null;
+  }
+  return selection.getRangeAt(0).cloneRange();
+}
+
+function captureEditorRange(editor, fallback = null) {
+  if (!editor) return null;
+  const current = editorSelectionRange(editor);
+  if (current) return current;
+  if (
+    fallback &&
+    editor.contains(fallback.startContainer) &&
+    editor.contains(fallback.endContainer)
+  ) {
+    return fallback.cloneRange();
+  }
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.collapse(false);
+  return range;
+}
+
+function restoreEditorRange(editor, range) {
+  if (!editor) return false;
+  editor.focus({ preventScroll: true });
+  if (!range) return false;
+  try {
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function refreshEditorAfterEdit(target) {
+  if (target === "composer") {
+    if (!state.composer) return;
+    const editor = editorElementForTarget("composer");
+    if (editor) state.composer.html = editor.innerHTML;
+    scheduleDraftSave();
+    scheduleComposerSize(state.composer);
+  } else if (target === "signature" && state.signatureEditor) {
+    const editor = signatureEditorElement();
+    if (editor) state.signatureEditor.html = editor.innerHTML;
+  }
+}
+
+function replaceEditorRangeWithText(target, range, text) {
+  const editor = editorElementForTarget(target);
+  if (!editor) return;
+  if (target === "composer" && state.composer?.selectedImage) {
+    clearComposerImageSelection();
+  }
+  restoreEditorRange(editor, range);
+  let inserted = false;
+  try {
+    inserted = document.execCommand("insertText", false, text);
+  } catch (error) {
+    inserted = false;
+  }
+  if (!inserted) {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount) {
+      const current = selection.getRangeAt(0);
+      current.deleteContents();
+      const node = document.createTextNode(text);
+      current.insertNode(node);
+      current.setStartAfter(node);
+      current.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(current);
+    }
+  }
+  refreshEditorAfterEdit(target);
+}
+
+function normalizeLinkHref(value) {
+  let href = String(value || "").trim();
+  if (!href) return { href: "", error: "Enter a URL." };
+  if (/^javascript:/i.test(href)) {
+    return { href: "", error: "That link is not allowed." };
+  }
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) href = `https://${href}`;
+  return { href, error: "" };
+}
+
+function insertLinkIntoEditor(target, range, text, href) {
+  const editor = editorElementForTarget(target);
+  if (!editor) return;
+  if (target === "composer" && state.composer?.selectedImage) {
+    clearComposerImageSelection();
+  }
+  const selectedText = range ? range.toString() : "";
+  const chosen = String(text || "").trim();
+  restoreEditorRange(editor, range);
+  if (selectedText.trim() && (!chosen || chosen === selectedText.trim())) {
+    document.execCommand("createLink", false, href);
+    refreshEditorAfterEdit(target);
+    return;
+  }
+  const selection = window.getSelection();
+  let current =
+    selection && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+  if (!current) {
+    current = document.createRange();
+    current.selectNodeContents(editor);
+    current.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(current);
+  }
+  const anchor = document.createElement("a");
+  anchor.setAttribute("href", href);
+  anchor.textContent = chosen || selectedText.trim() || href;
+  current.deleteContents();
+  current.insertNode(anchor);
+  const after = document.createRange();
+  after.setStartAfter(anchor);
+  after.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(after);
+  refreshEditorAfterEdit(target);
+}
+
+function showLinkModal(selectedText = "") {
+  return new Promise((resolve) => {
+    if (state.modalOpen) return resolve(null);
+    const root = $("#modal-root");
+    if (!root) return resolve(null);
+    const previousFocus = document.activeElement;
+    state.modalOpen = true;
+    root.hidden = false;
+    root.innerHTML = `<div class="modal-backdrop"></div>
+      <div class="modal-sheet link-modal" role="dialog" aria-modal="true" aria-labelledby="link-modal-title">
+        <h2 class="modal-title" id="link-modal-title">Insert link</h2>
+        <div class="link-modal-field">
+          <label for="link-text-input">Text</label>
+          <input class="modal-input" id="link-text-input" type="text" autocomplete="off" spellcheck="false" placeholder="Optional">
+        </div>
+        <div class="link-modal-field">
+          <label for="link-url-input">URL</label>
+          <input class="modal-input" id="link-url-input" type="text" autocomplete="off" spellcheck="false" placeholder="https://">
+        </div>
+        <p class="modal-error" id="link-modal-error" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn modal-cancel">Cancel</button>
+          <button type="button" class="btn accent modal-confirm">Insert</button>
+        </div>
+      </div>`;
+    const textInput = $("#link-text-input", root);
+    const urlInput = $("#link-url-input", root);
+    const errorEl = $("#link-modal-error", root);
+    textInput.value = selectedText || "";
+    const finish = (result) => {
+      root.hidden = true;
+      root.innerHTML = "";
+      state.modalOpen = false;
+      document.removeEventListener("keydown", onKey, true);
+      if (previousFocus && typeof previousFocus.focus === "function") {
+        previousFocus.focus({ preventScroll: true });
+      }
+      resolve(result);
+    };
+    const submit = () => {
+      const normalized = normalizeLinkHref(urlInput.value);
+      if (normalized.error) {
+        errorEl.textContent = normalized.error;
+        urlInput.focus();
+        return;
+      }
+      finish({ text: textInput.value.trim(), href: normalized.href });
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(null);
+        return;
+      }
+      if (
+        event.key === "Enter" &&
+        event.target.matches?.(".link-modal input")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        submit();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    $(".modal-backdrop", root).addEventListener("click", () => finish(null));
+    $(".modal-cancel", root).addEventListener("click", () => finish(null));
+    $(".modal-confirm", root).addEventListener("click", submit);
+    setTimeout(() => urlInput.focus(), 0);
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Emoji picker and shortcodes                                                */
+/* -------------------------------------------------------------------------- */
+
+function emojiScore(entry, rawQuery) {
+  const query = String(rawQuery || "").toLowerCase().trim();
+  if (!query) return 0;
+  const normQuery = normalizeEmojiText(query);
+  if (!normQuery) return 0;
+  let best = 0;
+  for (const code of entry.shortcodesLower) {
+    if (code === query) best = Math.max(best, 1200);
+    else if (code.startsWith(query)) {
+      best = Math.max(best, 920 - Math.min(code.length, 100));
+    } else if (code.includes(query)) {
+      best = Math.max(best, 660 - Math.min(code.length, 100));
+    }
+  }
+  for (const code of entry.shortcodesNorm) {
+    if (code === normQuery) best = Math.max(best, 1150);
+    else if (code.startsWith(normQuery)) {
+      best = Math.max(best, 900 - Math.min(code.length, 100));
+    } else if (code.includes(normQuery)) {
+      best = Math.max(best, 640 - Math.min(code.length, 100));
+    }
+  }
+  if (entry.nameLower === query || entry.nameNorm === normQuery) {
+    best = Math.max(best, 1100);
+  } else if (
+    entry.nameLower.startsWith(query) ||
+    entry.nameNorm.startsWith(normQuery)
+  ) {
+    best = Math.max(best, 820 - Math.min(entry.nameNorm.length, 100));
+  } else if (
+    entry.nameLower.includes(query) ||
+    entry.nameNorm.includes(normQuery)
+  ) {
+    best = Math.max(best, 560);
+  }
+  const nameWords = entry.nameNorm.split(" ");
+  if (nameWords.some((word) => word.startsWith(normQuery))) {
+    best = Math.max(best, 780);
+  }
+  for (const word of entry.keywordsNorm) {
+    if (word === normQuery) best = Math.max(best, 1000);
+    else if (word.startsWith(normQuery)) {
+      best = Math.max(best, 580 - Math.min(word.length, 100));
+    } else if (normQuery.length >= 2 && word.includes(normQuery)) {
+      best = Math.max(best, 430 - Math.min(word.length, 100));
+    }
+  }
+  if (normQuery.includes(" ")) {
+    const tokens = normQuery.split(" ").filter(Boolean);
+    const haystack = [
+      entry.nameNorm,
+      ...entry.shortcodesNorm,
+      ...entry.keywordsNorm,
+    ].join(" ");
+    if (tokens.every((token) => haystack.includes(token))) {
+      best = Math.max(best, 320);
+    }
+  }
+  return best;
+}
+
+function searchEmojiEntries(query, limit = 0) {
+  const raw = String(query || "").trim();
+  if (!raw) return [];
+  const results = [];
+  for (const entry of EMOJI_ENTRIES) {
+    const score = emojiScore(entry, raw);
+    if (score > 0) results.push({ score, entry });
+  }
+  results.sort(
+    (a, b) => b.score - a.score || a.entry.index - b.entry.index
+  );
+  const entries = results.map((item) => item.entry);
+  return limit > 0 ? entries.slice(0, limit) : entries;
+}
+
+function closeEmojiPicker(restoreFocus = false) {
+  const picker = state.emojiPicker;
+  const root = $("#emoji-picker");
+  if (root) {
+    root.hidden = true;
+    root.innerHTML = "";
+  }
+  if (picker?.anchor) {
+    picker.anchor.setAttribute("aria-expanded", "false");
+    picker.anchor.removeAttribute("aria-controls");
+  }
+  state.emojiPicker = null;
+  if (restoreFocus && picker) {
+    const editor = editorElementForTarget(picker.target);
+    restoreEditorRange(editor, picker.range);
+  }
+}
+
+function positionEmojiPicker() {
+  const picker = state.emojiPicker;
+  const root = $("#emoji-picker");
+  if (!picker || !root || root.hidden) return;
+  const anchor = picker.anchor;
+  if (!anchor || !anchor.isConnected) {
+    closeEmojiPicker();
+    return;
+  }
+  const anchorRect = anchor.getBoundingClientRect();
+  const width = root.offsetWidth || 320;
+  const height = root.offsetHeight || 360;
+  const left = Math.min(
+    Math.max(8, anchorRect.left),
+    Math.max(8, window.innerWidth - width - 8)
+  );
+  let top = anchorRect.top - height - 6;
+  if (top < 8) {
+    top = Math.min(
+      anchorRect.bottom + 6,
+      Math.max(8, window.innerHeight - height - 8)
+    );
+  }
+  root.style.left = `${left}px`;
+  root.style.top = `${Math.max(8, top)}px`;
+}
+
+function updateEmojiPickerContent() {
+  const picker = state.emojiPicker;
+  const root = $("#emoji-picker");
+  if (!picker || !root) return;
+  const query = picker.query.trim();
+  const categoryMeta =
+    EMOJI_CATEGORIES.find(([id]) => id === picker.category) ||
+    EMOJI_CATEGORIES[0];
+  let items;
+  let heading;
+  if (query) {
+    items = searchEmojiEntries(query);
+    heading = "Search results";
+  } else {
+    items = EMOJI_BY_CATEGORY.get(picker.category) || [];
+    heading = categoryMeta[1];
+  }
+  picker.visible = items;
+  root.querySelectorAll(".emoji-category-tab").forEach((tab) => {
+    const active = !query && tab.dataset.emojiCategory === picker.category;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  const grid = $("#emoji-picker-grid", root);
+  if (!grid) return;
+  if (!items.length) {
+    grid.innerHTML = `<div class="emoji-picker-empty">No emoji found</div>`;
+    positionEmojiPicker();
+    return;
+  }
+  const count = query
+    ? `${items.length} result${items.length === 1 ? "" : "s"}`
+    : String(items.length);
+  grid.innerHTML = `<div class="emoji-picker-heading">${esc(
+    heading
+  )} <span>${esc(count)}</span></div>
+    <div class="emoji-grid">${items
+      .map(
+        (entry) =>
+          `<button type="button" class="emoji-option" role="option" data-emoji="${esc(
+            entry.char
+          )}" title="${esc(entry.name)}" aria-label="${esc(
+            entry.name
+          )}">${entry.char}</button>`
+      )
+      .join("")}</div>`;
+  grid.scrollTop = 0;
+  positionEmojiPicker();
+}
+
+function emojiPickerRoot() {
+  let root = $("#emoji-picker");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "emoji-picker";
+  root.className = "emoji-picker";
+  root.hidden = true;
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Emoji picker");
+  document.body.appendChild(root);
+  root.addEventListener("input", (event) => {
+    if (!state.emojiPicker) return;
+    if (event.target.matches(".emoji-search-input")) {
+      state.emojiPicker.query = event.target.value;
+      updateEmojiPickerContent();
+    }
+  });
+  root.addEventListener("click", (event) => {
+    const picker = state.emojiPicker;
+    if (!picker) return;
+    const category = event.target.closest(".emoji-category-tab");
+    if (category) {
+      picker.category = category.dataset.emojiCategory;
+      picker.query = "";
+      const search = $(".emoji-search-input", root);
+      if (search) search.value = "";
+      updateEmojiPickerContent();
+      search?.focus({ preventScroll: true });
+      return;
+    }
+    const option = event.target.closest(".emoji-option");
+    if (option) {
+      const target = picker.target;
+      const range = picker.range;
+      const emoji = option.dataset.emoji;
+      closeEmojiPicker();
+      replaceEditorRangeWithText(target, range, emoji);
+    }
+  });
+  root.addEventListener("keydown", (event) => {
+    const picker = state.emojiPicker;
+    if (!picker) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeEmojiPicker(true);
+      return;
+    }
+    if (
+      event.key === "Enter" &&
+      event.target.matches?.(".emoji-search-input")
+    ) {
+      const first = picker.visible[0];
+      if (!first) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = picker.target;
+      const range = picker.range;
+      closeEmojiPicker();
+      replaceEditorRangeWithText(target, range, first.char);
+    }
+  });
+  return root;
+}
+
+function openEmojiPicker(anchor, target) {
+  if (!anchor || !editorElementForTarget(target)) return;
+  if (
+    state.emojiPicker &&
+    state.emojiPicker.anchor === anchor &&
+    state.emojiPicker.target === target
+  ) {
+    closeEmojiPicker(true);
+    return;
+  }
+  closeEmojiSuggestions();
+  const editor = editorElementForTarget(target);
+  const fallback =
+    target === "composer"
+      ? state.composer?.lastSelection || state.composer?.imageRange || null
+      : state.signatureEditor?.selectionRange || null;
+  const range = captureEditorRange(editor, fallback);
+  closeEmojiPicker();
+  const root = emojiPickerRoot();
+  const category = EMOJI_CATEGORIES[0][0];
+  state.emojiPicker = {
+    target,
+    anchor,
+    range,
+    category,
+    query: "",
+    visible: [],
+  };
+  anchor.setAttribute("aria-expanded", "true");
+  anchor.setAttribute("aria-controls", "emoji-picker");
+  root.innerHTML = `<div class="emoji-picker-search">
+      <span class="emoji-picker-search-icon">${icon("search", 14)}</span>
+      <input class="emoji-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search emoji" aria-label="Search emoji">
+    </div>
+    <div class="emoji-picker-tabs" role="tablist" aria-label="Emoji categories">${EMOJI_CATEGORIES.map(
+      ([id, name, glyph]) =>
+        `<button type="button" class="emoji-category-tab" role="tab" data-emoji-category="${esc(
+          id
+        )}" aria-label="${esc(name)}" title="${esc(
+          name
+        )}" aria-selected="false">${glyph}</button>`
+    ).join("")}</div>
+    <div class="emoji-picker-grid" id="emoji-picker-grid" role="listbox" aria-label="Emoji"></div>`;
+  root.hidden = false;
+  updateEmojiPickerContent();
+  positionEmojiPicker();
+  setTimeout(() => {
+    const search = $(".emoji-search-input", root);
+    if (search && state.emojiPicker?.anchor === anchor) {
+      search.focus({ preventScroll: true });
+    }
+  }, 0);
+}
+
+function closeEmojiSuggestions() {
+  const root = $("#emoji-suggestions");
+  if (root) {
+    root.hidden = true;
+    root.innerHTML = "";
+  }
+  state.emojiSuggest = null;
+}
+
+function positionEmojiSuggestions() {
+  const suggest = state.emojiSuggest;
+  const root = $("#emoji-suggestions");
+  if (!suggest || !root || root.hidden) return;
+  const rangeRect = suggest.range.getBoundingClientRect();
+  const editorRect = suggest.editor?.getBoundingClientRect();
+  const hasRangeRect = Boolean(
+    rangeRect && (rangeRect.width || rangeRect.height)
+  );
+  const leftBase = hasRangeRect
+    ? rangeRect.left
+    : editorRect
+    ? editorRect.left + 12
+    : 12;
+  const topBase = hasRangeRect
+    ? rangeRect.bottom
+    : editorRect
+    ? editorRect.top + 12
+    : 12;
+  const aboveBase = hasRangeRect
+    ? rangeRect.top
+    : editorRect
+    ? editorRect.top + 12
+    : 12;
+  const width = root.offsetWidth || 230;
+  const height = root.offsetHeight || 200;
+  const left = Math.min(
+    Math.max(8, leftBase),
+    Math.max(8, window.innerWidth - width - 8)
+  );
+  let top = topBase + 4;
+  if (top + height > window.innerHeight - 8) {
+    top = Math.max(8, aboveBase - height - 4);
+  }
+  root.style.left = `${left}px`;
+  root.style.top = `${Math.max(8, top)}px`;
+}
+
+function renderEmojiSuggestions() {
+  const suggest = state.emojiSuggest;
+  const root = $("#emoji-suggestions");
+  if (!suggest || !root) return;
+  root.innerHTML = suggest.items
+    .map((entry, index) => {
+      const code =
+        entry.shortcodes[0] || entry.name.replace(/\s+/g, "_");
+      const selected = index === suggest.index;
+      return `<button type="button" class="emoji-suggestion ${
+        selected ? "selected" : ""
+      }" role="option" aria-selected="${selected}" data-index="${index}">
+        <span class="emoji-suggestion-glyph">${entry.char}</span>
+        <span class="emoji-suggestion-copy"><span class="emoji-suggestion-code">:${esc(
+          code
+        )}:</span><span class="emoji-suggestion-name">${esc(
+          entry.name
+        )}</span></span>
+      </button>`;
+    })
+    .join("");
+  const selected = $(".emoji-suggestion.selected", root);
+  if (selected && typeof selected.scrollIntoView === "function") {
+    selected.scrollIntoView({ block: "nearest" });
+  }
+  positionEmojiSuggestions();
+}
+
+function emojiSuggestionsRoot() {
+  let root = $("#emoji-suggestions");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "emoji-suggestions";
+  root.className = "emoji-suggestions";
+  root.hidden = true;
+  root.setAttribute("role", "listbox");
+  root.setAttribute("aria-label", "Emoji suggestions");
+  document.body.appendChild(root);
+  root.addEventListener("mousedown", (event) => event.preventDefault());
+  root.addEventListener("click", (event) => {
+    const option = event.target.closest(".emoji-suggestion");
+    if (!option || !state.emojiSuggest) return;
+    acceptEmojiSuggestion(Number(option.dataset.index) || 0);
+  });
+  return root;
+}
+
+function updateEmojiShortcodeSuggestions(target) {
+  const editor = editorElementForTarget(target);
+  if (!editor) {
+    closeEmojiSuggestions();
+    return;
+  }
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount || !selection.isCollapsed) {
+    closeEmojiSuggestions();
+    return;
+  }
+  const range = selection.getRangeAt(0);
+  if (!editor.contains(range.startContainer)) {
+    closeEmojiSuggestions();
+    return;
+  }
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    closeEmojiSuggestions();
+    return;
+  }
+  const text = node.nodeValue || "";
+  const offset = range.startOffset;
+  const before = text.slice(0, offset);
+  const closed = before.match(
+    /(?:^|[\s([{"'\u201c]):([a-zA-Z0-9_+\-]+):$/
+  );
+  if (closed) {
+    const token = closed[1];
+    const resolved = EMOJI_BY_SHORTCODE.get(token.toLowerCase());
+    if (resolved) {
+      const tokenRange = document.createRange();
+      tokenRange.setStart(node, offset - (token.length + 2));
+      tokenRange.setEnd(node, offset);
+      closeEmojiSuggestions();
+      replaceEditorRangeWithText(target, tokenRange, resolved.char);
+      return;
+    }
+    closeEmojiSuggestions();
+    return;
+  }
+  const open = before.match(
+    /(?:^|[\s([{"'\u201c]):([a-zA-Z0-9_+\-]*)$/
+  );
+  if (!open) {
+    closeEmojiSuggestions();
+    return;
+  }
+  const query = open[1];
+  const tokenRange = document.createRange();
+  tokenRange.setStart(node, offset - (query.length + 1));
+  tokenRange.setEnd(node, offset);
+  const items = query
+    ? searchEmojiEntries(query, 8)
+    : EMOJI_DEFAULT_SUGGESTIONS.slice(0, 8);
+  if (!items.length) {
+    closeEmojiSuggestions();
+    return;
+  }
+  const previous = state.emojiSuggest;
+  const index =
+    previous &&
+    previous.target === target &&
+    previous.query === query
+      ? Math.min(previous.index, items.length - 1)
+      : 0;
+  state.emojiSuggest = {
+    target,
+    editor,
+    range: tokenRange,
+    query,
+    items,
+    index,
+  };
+  const root = emojiSuggestionsRoot();
+  root.hidden = false;
+  renderEmojiSuggestions();
+}
+
+function acceptEmojiSuggestion(index) {
+  const suggest = state.emojiSuggest;
+  if (!suggest) return false;
+  const entry = suggest.items[index] || suggest.items[0];
+  if (!entry) return false;
+  const target = suggest.target;
+  const range = suggest.range.cloneRange();
+  closeEmojiSuggestions();
+  replaceEditorRangeWithText(target, range, entry.char);
+  return true;
+}
+
+function handleEmojiSuggestionKeydown(event, target) {
+  const suggest = state.emojiSuggest;
+  if (!suggest || suggest.target !== target) return false;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    event.stopPropagation();
+    const count = suggest.items.length;
+    if (count) {
+      suggest.index =
+        (suggest.index + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+      renderEmojiSuggestions();
+    }
+    return true;
+  }
+  if (
+    (event.key === "Enter" || event.key === "Tab") &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    acceptEmojiSuggestion(suggest.index);
+    return true;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeEmojiSuggestions();
+    return true;
+  }
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+    closeEmojiSuggestions();
+  }
+  return false;
+}
+
+function formatShortcutCommand(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return null;
+  if (event.shiftKey) {
+    if (
+      event.code === "Digit8" ||
+      event.code === "Numpad8" ||
+      event.key === "8" ||
+      event.key === "*"
+    ) {
+      return "insertUnorderedList";
+    }
+    const key = event.key.toLowerCase();
+    if (key === "i") return "image";
+    if (key === "e") return "emoji";
+    if (key === "z") return "redo";
+    return null;
+  }
+  const key = event.key.toLowerCase();
+  if (key === "z") return "undo";
+  if (key === "y") return "redo";
+  if (key === "b") return "bold";
+  if (key === "i") return "italic";
+  if (key === "u") return "underline";
+  if (key === "k") return "createLink";
+  return null;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Composer interactions                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -9863,33 +10704,23 @@ function toggleCcBcc() {
 async function applyFormat(command) {
   const editor = $("#composer .composer-editor");
   if (!editor) return;
-  editor.focus();
+  closeEmojiSuggestions();
   if (command === "createLink") {
-    let range = null;
-    const selection = window.getSelection();
-    if (selection && selection.rangeCount) range = selection.getRangeAt(0).cloneRange();
-    const url = await showModal({
-      title: "Insert link",
-      input: true,
-      placeholder: "https://",
-      confirmLabel: "Insert",
-    });
-    if (!url) return;
-    let href = url.trim();
-    if (/^javascript:/i.test(href)) return;
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) href = `https://${href}`;
+    closeEmojiPicker();
     editor.focus();
-    if (range) {
-      try {
-        selection.removeAllRanges();
-        selection.addRange(range);
-      } catch (error) {
-        /* Ignore stale selections. */
-      }
-    }
-    document.execCommand("createLink", false, href);
+    const range = captureEditorRange(
+      editor,
+      state.composer?.lastSelection || state.composer?.imageRange || null
+    );
+    const selectedText = range ? range.toString().trim() : "";
+    const result = await showLinkModal(selectedText);
+    if (!result) return;
+    if (!$("#composer .composer-editor") || !state.composer) return;
+    insertLinkIntoEditor("composer", range, result.text, result.href);
     return;
   }
+  closeEmojiPicker();
+  editor.focus();
   document.execCommand(command, false, null);
 }
 
@@ -10617,6 +11448,12 @@ async function handleAction(element, event) {
     case "composer-inline-image":
       await chooseComposerInlineImage();
       return;
+    case "composer-emoji": {
+      if (!state.composer) return;
+      closeEmojiSuggestions();
+      openEmojiPicker(element.closest(".format-btn") || element, "composer");
+      return;
+    }
     case "toggle-composer-attachments":
       if (!state.composer) return;
       state.composer.attachmentShelfCollapsed =
@@ -10756,6 +11593,32 @@ function bindEvents() {
   };
   document.addEventListener("pointerup", finishSummaryDrag);
   document.addEventListener("pointercancel", finishSummaryDrag);
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (
+        state.emojiPicker &&
+        !event.target.closest?.("#emoji-picker") &&
+        !event.target.closest?.("[data-emoji-button]")
+      ) {
+        const keepSelection = Boolean(event.target.closest?.(".format-btn"));
+        closeEmojiPicker(keepSelection);
+      }
+      if (
+        state.emojiSuggest &&
+        !event.target.closest?.("#emoji-suggestions")
+      ) {
+        closeEmojiSuggestions();
+      }
+    },
+    true
+  );
+
+  window.addEventListener("resize", () => {
+    if (state.emojiSuggest) closeEmojiSuggestions();
+    positionEmojiPicker();
+  });
 
   document.addEventListener("dragstart", (event) => {
     const row = event.target.closest?.(
@@ -11271,6 +12134,13 @@ function bindEvents() {
   composer.addEventListener("keydown", async (event) => {
     if (event.isComposing) return;
     if (
+      state.emojiSuggest &&
+      event.target.closest?.(".composer-editor") &&
+      handleEmojiSuggestionKeydown(event, "composer")
+    ) {
+      return;
+    }
+    if (
       state.composer &&
       state.composer.selectedImage &&
       event.target.closest?.(".composer-editor") &&
@@ -11278,24 +12148,26 @@ function bindEvents() {
     ) {
       clearComposerImageSelection();
     }
-    if (
-      event.target.closest?.(".composer-editor") &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey
-    ) {
-      const key = event.key.toLowerCase();
-      if (key === "z") {
+    if (event.target.closest?.(".composer-editor")) {
+      const shortcut = formatShortcutCommand(event);
+      if (shortcut) {
         event.preventDefault();
-        document.execCommand(
-          event.shiftKey ? "redo" : "undo",
-          false,
-          null
-        );
-        return;
-      }
-      if (key === "y") {
-        event.preventDefault();
-        document.execCommand("redo", false, null);
+        event.stopPropagation();
+        if (shortcut === "emoji") {
+          closeEmojiSuggestions();
+          const button = $(
+            "#composer [data-action='composer-emoji']"
+          );
+          if (button) openEmojiPicker(button, "composer");
+          return;
+        }
+        if (shortcut === "image") {
+          closeEmojiSuggestions();
+          closeEmojiPicker();
+          await chooseComposerInlineImage();
+          return;
+        }
+        await applyFormat(shortcut);
         return;
       }
     }
@@ -11455,6 +12327,9 @@ function bindEvents() {
       autoGrowRecipientField(input);
       queueContactSuggestions(input);
     }
+    if (event.target.closest?.(".composer-editor")) {
+      updateEmojiShortcodeSuggestions("composer");
+    }
   });
   composer.addEventListener("focusin", (event) => {
     const input = event.target.closest?.(RECIPIENT_SELECTOR);
@@ -11499,7 +12374,7 @@ function bindEvents() {
     if (event.target.closest(".format-btn")) event.preventDefault();
   });
   composer.addEventListener("click", (event) => {
-    const format = event.target.closest(".format-btn");
+    const format = event.target.closest(".format-btn[data-format]");
     if (format) {
       event.preventDefault();
       applyFormat(format.dataset.format);

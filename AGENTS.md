@@ -78,6 +78,7 @@ app/
     icon.svg
     js/app.js    UI state, rendering, events, composer, settings, menus, lightbox
     js/body.js   sanitising, signature/quote detection, per-fragment iframes, images
+    js/emoji-data.js  generated Unicode emoji names, categories, shortcodes, keywords
     js/icons.js  inline SVG icon set
     setup/       cropped Google Cloud screenshots for the setup guide
     sounds/soft-knock.wav  bundled default notification sound
@@ -499,9 +500,35 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   `Name <email>, ` and keeps focus in the field. Addresses already present in the field are
   filtered out. Cap the menu height to the space above `.composer-foot`; an overlong menu
   can cover the Send button and make it appear unresponsive.
-- The composer toolbar has Undo/Redo buttons backed by `document.execCommand`; Ctrl/Cmd+Z
-  undoes, Ctrl/Cmd+Shift+Z or Ctrl+Y redoes. The editor keeps native typing history, and
-  `mousedown` on format buttons is prevented so clicking them does not blur the selection.
+- The composer toolbar has Undo/Redo, Bold, Italic, Underline, Bulleted list, Insert
+  link, Emoji, and Insert image buttons backed by `document.execCommand` (except link,
+  image, and emoji). Shortcuts are Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo,
+  Ctrl/Cmd+B, Ctrl/Cmd+I, Ctrl/Cmd+U, Ctrl/Cmd+Shift+8 for bulleted list, Ctrl/Cmd+K
+  for link, Ctrl/Cmd+Shift+E for the emoji picker, and Ctrl/Cmd+Shift+I for an image.
+  The editor keeps native typing history, and `mousedown` on format buttons is
+  prevented so clicking them does not blur the selection. Toolbar titles include the
+  shortcuts.
+- The composer link modal has optional **Text** and required **URL** fields. A selected
+  range prefills Text; leaving Text unchanged links the selection, changing it replaces
+  the selection with a link using the entered text, and leaving it blank with no
+  selection uses the URL as the link text. Links reject `javascript:` URLs and add
+  `https://` when no scheme is present. The signature editor has an inline link row with
+  the same Text and URL fields and behavior.
+- Emoji data lives in `app/web/js/emoji-data.js`, generated from Unicode CLDR emoji
+  annotations and shared shortcode/category data. It covers the full Unicode base emoji
+  set with categories, names, shortcodes, and search keywords/synonyms; artwork comes
+  from the system emoji font. The picker (`#emoji-picker`) opens above its toolbar button
+  with category tabs, search, a scrollable grid, and Escape/outside-click dismissal.
+  Choosing an emoji restores the saved editor range and inserts it with
+  `execCommand("insertText")` (with a Range fallback) so undo works.
+- Typing a colon at a word boundary opens `#emoji-suggestions` near the caret with up to
+  eight relevance-ranked emojis (defaults on an empty query, synonym matches for text).
+  Up/Down move the selection, Enter/Tab accepts, Escape closes, and clicking accepts;
+  there is no popup when nothing matches. Typing a complete `:shortcode:` converts it
+  automatically when the closing colon is entered. The popup is wired in both the
+  composer and signature editor; close it on outside clicks, resize, composer re-render,
+  and signature modal close. Do not add emoji data back to `app.js`; keep the generated
+  dataset separate.
 - Reply/forward with no loaded messages shows a toast instead of failing silently. If a
   same-thread refresh fails after a send, `openThread` restores the previous messages and
   expansion state so Reply remains usable. Send validation errors and API failures also
@@ -824,7 +851,9 @@ custom view creation/filtering/
 default view, draft filtering/no empty reply drafts,
 the draft trash confirmation, reply recipient name preservation/contact enrichment, the
 composer attachment shelf and its View/Delete actions, the attachment-mention prompt,
-Settings navigation, the six-step Google setup modal, client JSON import and replacement
+composer formatting shortcuts, the link text field, emoji picker categories/search and
+colon shortcode suggestions, Settings navigation, the six-step Google setup modal, client
+JSON import and replacement
 confirmation, missing-scope warnings, AI acknowledgement and summary-action gating, context
 menus, the summary popover, the mailto copy menu, and the image viewer.
 
@@ -843,7 +872,9 @@ ring, Settings focus scroll containment, thread/account context menus, single-me
 thread/unread summaries with
 "You" in the prompt, summary cache restore/discard and trailing-boilerplate cleanup,
 short-summary scroll pass-through, draggable summary popovers with click-away, account
-collapse on switch, hidden single-account badges, resizable panes, email content themes,
+collapse on switch, hidden single-account badges, resizable panes, composer formatting
+shortcuts, link text modal insertion, emoji picker categories/search and insertion,
+colon shortcode suggestions and automatic conversion, email content themes,
 wide-table fitting, theme persistence across reload, forwarded-message containers with
 per-message headers, themes, signature folds, order switching, header collapse, nested
 forward-only chains, forwarded quote-border stripping, forwarded-message debug copy, and

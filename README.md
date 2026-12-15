@@ -319,8 +319,15 @@ Notification settings include:
   accounts are excluded. Use Up/Down to move, Enter to choose, and Escape to close; Tab
   moves to the next field without choosing. Choosing someone fills the current address
   and leaves room for the next recipient.
-- The composer formatting bar has Undo and Redo. `Ctrl+Z` undoes and `Ctrl+Shift+Z` or
-  `Ctrl+Y` redoes in the message body.
+- The composer and signature formatting bars have Undo, Redo, Bold, Italic,
+  Underline, Bulleted list, Insert link, Emoji, and Insert image. Shortcuts are
+  `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` for undo and redo, `Ctrl+B`, `Ctrl+I`,
+  `Ctrl+U`, `Ctrl+Shift+8` for a bulleted list, `Ctrl+K` for a link,
+  `Ctrl+Shift+E` for the emoji picker, and `Ctrl+Shift+I` for an image. The link
+  dialog accepts optional text and a URL, prefilling selected text. The emoji
+  picker opens above its button with categories, search, and synonyms. Typing a
+  colon opens inline suggestions near the caret, and a complete shortcode such as
+  `:thumbs_up:` is replaced when the closing colon is typed.
 - While a message is sending, a popup at the bottom of the window stays visible with a
   spinner. It changes to **Message sent** when Gmail has accepted the message, or shows
   the error and leaves the composer open if sending fails.
