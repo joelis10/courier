@@ -618,9 +618,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   and a ring drawn around the `(16, 16)` hotspot so the cursor sits inside the bubble while
   the text remains to its right; it intentionally has no outer box-shadow so the drag image
   stays a clean pill. There is no lingering on-page bubble at the drag origin. Cursor
-  positions are tracked during `dragover`. On `dragend` without a valid target (or on a
-  label drop), `restoreThreadDrag` clones the cards back from the cursor/drop point to
-  their original row positions, then reveals the originals. Folder drops call
+  positions are tracked from `drag`/`dragover` and initialised from the source row if
+  unavailable. On `dragend` without a valid target (or on a label drop),
+  `restoreThreadDrag` waits for the drag image to clear via `setTimeout(0)` plus
+  `requestAnimationFrame`, places each return clone directly at the cursor with
+  `scale(0.16)`, and animates `transform` to its original row before revealing the
+  originals. Folder drops call
   `animateDropToFolder` before `actOnThreads`: layered `.thread-drop-card` mini cards fly
   from the cursor into the folder row while the blank source rows collapse height to zero
   and `display: none`, then actions run with `skipListRender` so moved rows do not flash
