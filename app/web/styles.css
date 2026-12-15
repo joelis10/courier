@@ -4182,6 +4182,7 @@ body.composer-image-resizing {
 .skin-tone-group {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 7px;
 }
 
@@ -4387,6 +4388,10 @@ body.composer-image-resizing {
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
 }
 
+.accent-swatches {
+  justify-content: flex-end;
+}
+
 .custom-color {
   position: relative;
   width: 25px;
@@ -4432,6 +4437,14 @@ body.composer-image-resizing {
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.55);
   background: var(--swatch, var(--accent));
+}
+
+.accent-custom-color .custom-color-ring {
+  padding: 0;
+}
+
+.accent-custom-color .custom-color-ring::after {
+  display: none;
 }
 
 .pref-row {
@@ -4934,6 +4947,15 @@ code {
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--highlight);
   pointer-events: auto;
+}
+
+.menu-title {
+  margin: 0 0 2px;
+  padding: 4px 9px 5px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 .menu-item {

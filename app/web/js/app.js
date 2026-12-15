@@ -219,6 +219,7 @@ const state = {
   loadingMore: false,
   listSeq: 0,
   selectedKey: null,
+  threadSelection: new Set(),
   selected: null,
   readerLoading: false,
   readerError: "",
@@ -1147,7 +1148,9 @@ function renderList() {
   list.innerHTML = visibleThreads
     .map((thread) => {
       const account = accountFor(thread.account_id);
-      const selected = state.selectedKey === thread.key;
+      const selected = state.threadSelection.size
+        ? state.threadSelection.has(thread.key)
+        : state.selectedKey === thread.key;
       const date = formatDate(thread.last_date, "list");
       const sender = decodeEntities(thread.sender_name || thread.sender_email || "(No sender)");
       const subject = decodeEntities(thread.subject || "(No subject)");
@@ -7168,9 +7171,9 @@ function renderSettings() {
         </div>
         <div class="field-grid">
           <label>Accent</label>
-          <div class="theme-swatches">
+          <div class="theme-swatches accent-swatches">
             ${ACCENTS.map(accentSwatch).join("")}
-            <label class="custom-color" title="Custom accent">
+            <label class="custom-color accent-custom-color" title="Custom accent">
               <input type="color" value="${esc(state.prefs.accent)}" aria-label="Custom accent colour">
               <span class="custom-color-ring" aria-hidden="true"></span>
             </label>
@@ -7807,6 +7810,7 @@ function clearSelection() {
   state.summary = null;
   state.selected = null;
   state.selectedKey = null;
+  state.threadSelection = new Set();
   state.readerLoading = false;
   state.readerError = "";
   state.focusEmail = false;
@@ -8007,6 +8011,12 @@ async function loadThreads(options = {}) {
       data.threads || [],
       state.unreadOnly && pinKey === state.selectedKey ? pinKey : ""
     );
+    if (state.threadSelection.size) {
+      const present = new Set(state.threads.map((thread) => thread.key));
+      for (const key of Array.from(state.threadSelection)) {
+        if (!present.has(key)) state.threadSelection.delete(key);
+      }
+    }
     state.localHasMore = Boolean(data.has_more);
     state.viewTotal =
       state.viewId && data.view_total != null
@@ -8031,6 +8041,7 @@ async function remoteSearch() {
   const query = state.query.trim();
   if (query.length < 2) return;
   clearTimeout(state.searchTimer);
+  clearThreadSelection();
   const seq = ++state.listSeq;
   state.listLoading = true;
   state.searchMode = true;
@@ -8264,6 +8275,8 @@ function defaultExpanded(messages) {
 
 async function openThread(accountId, threadId, options = {}) {
   if (!accountId || !threadId) return;
+  const hadThreadSelection = state.threadSelection.size > 0;
+  if (hadThreadSelection) state.threadSelection = new Set();
   if (state.settingsOpen) {
     state.settingsOpen = false;
     $("#settings-pane").hidden = true;
@@ -8274,6 +8287,7 @@ async function openThread(accountId, threadId, options = {}) {
   }
   const key = threadKey(accountId, threadId);
   if (state.selectedKey === key && state.selected && !options.force) {
+    if (hadThreadSelection) renderList();
     const threadSummary = state.threads.find((thread) => thread.key === key);
     if (
       threadSummary &&
@@ -8379,6 +8393,41 @@ function setThreadLocal(accountId, threadId, patch) {
   }
 }
 
+function clearThreadSelection(render = false) {
+  if (!state.threadSelection.size) return;
+  state.threadSelection = new Set();
+  if (render) renderList();
+}
+
+function toggleThreadSelection(accountId, threadId) {
+  const key = threadKey(accountId, threadId);
+  const next = new Set(state.threadSelection);
+  if (!next.size) {
+    if (state.selectedKey) next.add(state.selectedKey);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+  } else if (next.has(key)) {
+    next.delete(key);
+  } else {
+    next.add(key);
+  }
+  state.threadSelection = next;
+  renderList();
+}
+
+function selectedThreadsForSelection() {
+  if (!state.threadSelection.size) return [];
+  const byKey = new Map(
+    state.threads.map((thread) => [thread.key, thread])
+  );
+  if (state.selected?.thread?.key) {
+    byKey.set(state.selected.thread.key, state.selected.thread);
+  }
+  return Array.from(state.threadSelection)
+    .map((key) => byKey.get(key))
+    .filter(Boolean);
+}
+
 function toggleStarRow(accountId, threadId) {
   const thread =
     state.threads.find((item) => item.key === threadKey(accountId, threadId)) ||
@@ -8479,6 +8528,64 @@ async function actOnThread(action, options = {}) {
   }
 }
 
+async function actOnThreads(action, threads) {
+  const list = (threads || []).filter(Boolean);
+  if (!list.length) return;
+  const keys = new Set(list.map((thread) => thread.key));
+  const results = await Promise.allSettled(
+    list.map(async (thread) => {
+      const data = await api("/api/thread/action", {
+        method: "POST",
+        body: { account: thread.account_id, id: thread.id, action },
+      });
+      return { thread, data };
+    })
+  );
+  let failure = null;
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      const { thread, data } = result.value;
+      if (data.thread) {
+        setThreadLocal(thread.account_id, thread.id, data.thread);
+      }
+    } else if (!failure) {
+      failure = result.reason;
+    }
+  }
+  await refreshState({ quiet: true });
+  const wasOpen = Boolean(state.selectedKey && keys.has(state.selectedKey));
+  if (action === "read" || action === "unread") {
+    if (action === "unread" && wasOpen) {
+      clearSelection();
+      renderReader();
+      updateReaderPane();
+    }
+    if (state.unreadOnly) await loadThreads({ quiet: true });
+    const present = new Set(state.threads.map((thread) => thread.key));
+    if (state.selected?.thread?.key) {
+      present.add(state.selected.thread.key);
+    }
+    for (const key of Array.from(state.threadSelection)) {
+      if (!present.has(key)) state.threadSelection.delete(key);
+    }
+    renderList();
+    updateReaderToolbar();
+  } else {
+    clearThreadSelection();
+    if (wasOpen) {
+      clearSelection();
+      renderReader();
+      updateReaderPane();
+    }
+    renderList();
+    await loadThreads({ quiet: true });
+  }
+  if (failure) {
+    toast(failure.message || "Could not update some emails", true);
+    await loadThreads({ quiet: true });
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Menus and toast                                                            */
 /* -------------------------------------------------------------------------- */
@@ -8519,11 +8626,13 @@ function openMenu(anchor, items) {
   setTimeout(() => $(".menu-item", root)?.focus({ preventScroll: true }), 0);
 }
 
-function openMenuAt(x, y, items) {
+function openMenuAt(x, y, items, title = "") {
   const root = $("#menu-root");
   if (!root) return;
   root.hidden = false;
-  root.innerHTML = `<div class="menu-backdrop" data-action="close-menu"></div><div class="menu-popover" role="menu">${items
+  root.innerHTML = `<div class="menu-backdrop" data-action="close-menu"></div><div class="menu-popover" role="menu">${
+    title ? `<div class="menu-title" role="presentation">${esc(title)}</div>` : ""
+  }${items
     .map(
       (item) =>
         `<button type="button" class="menu-item" role="menuitem" data-action="${esc(
@@ -8603,6 +8712,53 @@ function openThreadContextMenu(thread, x, y) {
     items.push({ label: "Delete", action: "context-trash", icon: "trash", attrs });
   }
   openMenuAt(x, y, items);
+}
+
+function openThreadSelectionContextMenu(threads, x, y) {
+  const list = (threads || []).filter(Boolean);
+  if (!list.length) return;
+  state.contextPoint = { x, y };
+  closeContextSummary();
+  const items = [];
+  const anyUnread = list.some((thread) => thread.unread);
+  items.push({
+    label: anyUnread ? "Mark as read" : "Mark as unread",
+    action: anyUnread ? "context-selection-read" : "context-selection-unread",
+    icon: "mail",
+  });
+  const allSpam = list.every((thread) =>
+    (thread.labels || []).includes("SPAM")
+  );
+  const allTrash = list.every((thread) =>
+    (thread.labels || []).includes("TRASH")
+  );
+  if (allSpam || allTrash) {
+    items.push({
+      label: allTrash ? "Move to inbox" : "Not spam",
+      action: "context-selection-inbox",
+      icon: "inbox",
+    });
+  } else {
+    items.push({
+      label: "Mark as spam",
+      action: "context-selection-spam",
+      icon: "spam",
+    });
+    items.push({
+      label: "Archive",
+      action: "context-selection-archive",
+      icon: "archive",
+    });
+    items.push({
+      label: "Delete",
+      action: "context-selection-trash",
+      icon: "trash",
+    });
+  }
+  const title = `${list.length} email${
+    list.length === 1 ? "" : "s"
+  } selected`;
+  openMenuAt(x, y, items, title);
 }
 
 function openEmailAddressMenu(emails, x, y) {
@@ -9768,6 +9924,7 @@ function handleSearchInput() {
   updateSearchClear();
   if (!value.trim()) {
     if (state.searchMode || state.query) {
+      clearThreadSelection();
       state.query = "";
       state.searchMode = false;
       state.remoteSearch = false;
@@ -9776,6 +9933,7 @@ function handleSearchInput() {
     }
     return;
   }
+  clearThreadSelection();
   state.query = value;
   state.searchMode = true;
   state.labelName = null;
@@ -11263,6 +11421,21 @@ async function handleAction(element, event) {
       if (thread) await actOnThread("inbox", { thread });
       return;
     }
+    case "context-selection-read":
+    case "context-selection-unread":
+    case "context-selection-spam":
+    case "context-selection-archive":
+    case "context-selection-trash":
+    case "context-selection-inbox": {
+      const threads = selectedThreadsForSelection();
+      if (threads.length) {
+        await actOnThreads(
+          action.replace("context-selection-", ""),
+          threads
+        );
+      }
+      return;
+    }
     case "composer-attach":
       await chooseComposerAttachments();
       return;
@@ -11923,11 +12096,21 @@ function bindEvents() {
     const row = target.closest?.(".thread-row");
     if (row) {
       event.preventDefault();
-      openThreadContextMenu(
-        threadFromElement(row),
-        event.clientX,
-        event.clientY
-      );
+      const key = threadKey(row.dataset.account, row.dataset.thread);
+      if (state.threadSelection.size > 1 && state.threadSelection.has(key)) {
+        openThreadSelectionContextMenu(
+          selectedThreadsForSelection(),
+          event.clientX,
+          event.clientY
+        );
+      } else {
+        if (state.threadSelection.size) clearThreadSelection(true);
+        openThreadContextMenu(
+          threadFromElement(row),
+          event.clientX,
+          event.clientY
+        );
+      }
       return;
     }
     const messageHeader = target.closest?.(".message-header");
@@ -11994,6 +12177,13 @@ function bindEvents() {
     }
     const row = event.target.closest(".thread-row");
     if (row) {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        if (row.dataset.account && row.dataset.thread) {
+          toggleThreadSelection(row.dataset.account, row.dataset.thread);
+        }
+        return;
+      }
       await openThread(row.dataset.account, row.dataset.thread);
       return;
     }

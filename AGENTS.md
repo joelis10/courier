@@ -529,8 +529,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   hand in that tone (`👋`, `👋🏻`, `👋🏼`, `👋🏽`, `👋🏾`, `👋🏿`); the selected button gets
   the accent outline like theme tiles via `.skin-tone-option.selected`, and
   `syncSkinToneSelection` updates `aria-checked` through the `emoji-skin-tone` action.
-  No `<select>` dropdown is used. `emojiCharForEntry` swaps in the selected variant
-  wherever picker options, suggestion
+  No `<select>` dropdown is used. Both `.skin-tone-group` and the accent `.accent-swatches`
+  row are right-aligned with `justify-content: flex-end` to match the other Settings
+  controls. The custom accent colour wheel (`accent-custom-color`) hides the
+  `.custom-color-ring::after` centre preview dot so it displays as a clean multicoloured
+  picker; account and label custom colours keep their centre preview. `emojiCharForEntry`
+  swaps in the selected variant wherever picker options, suggestion
   rows, and inserted/substituted emoji are rendered or inserted. The picker
   (`#emoji-picker`) opens above its toolbar button with category tabs, search, a
   scrollable grid, and Escape/outside-click dismissal. Category tabs hide while the
@@ -566,6 +570,19 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   underlying target with `document.elementFromPoint` so another right-click opens the
   item under the pointer or dismisses the menu on empty space. Left-click absorption stays
   on `.menu-backdrop` via `data-action="close-menu"`.
+- Multi-email selection uses `state.threadSelection` (a Set of thread keys). Ctrl/Cmd+click
+  toggles a row without calling `openThread`; when starting from an open thread,
+  `selectedKey` is kept in the set so that first email's thread stays open, while starting
+  with no open thread selects without opening anything. Plain clicks and `openThread` clear
+  the set. `renderList` highlights selected rows while the set is non-empty, `clearSelection`
+  clears it, and `loadThreads` prunes keys that are no longer present. Right-clicking a row
+  inside a multi-selection opens `openThreadSelectionContextMenu` with a
+  `.menu-title` header such as `5 emails selected`; its options use `context-selection-*`
+  actions and `actOnThreads` sends `/api/thread/action` to each selected thread, updates
+  local state, refreshes counts, and clears selection for moves or preserves it for
+  read/unread. Right-clicking an unselected row clears the multi-selection first. The
+  multi menu omits per-thread summaries and applies read/unread and spam/archive/delete
+  state to the whole selection.
 - Reply/forward with no loaded messages shows a toast instead of failing silently. If a
   same-thread refresh fails after a send, `openThread` restores the previous messages and
   expansion state so Reply remains usable. Send validation errors and API failures also
@@ -890,7 +907,9 @@ attachment-mention prompt, composer formatting shortcuts, the link text field an
 focus, emoji picker categories/search/clear button and colon shortcode suggestions,
 emoji skin-tone radio buttons, rendering, and insertion, confetti synonym ordering, the
 draft saved toast on navigation including already autosaved and new-email drafts,
-context menu right-click replacement and left-click absorption, Settings
+context menu right-click replacement and left-click absorption, Ctrl-click multi-email
+selection, multi-selection context menu title and bulk actions, Settings accent/skin-tone
+alignment, and the custom accent colour wheel, Settings
 navigation, the six-step Google setup modal, client JSON import and replacement
 confirmation, missing-scope warnings, AI acknowledgement and summary-action gating,
 context menus, the summary popover, the mailto copy menu, and the image viewer.

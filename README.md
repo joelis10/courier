@@ -274,9 +274,13 @@ Notification settings include:
   thread to Gmail's Trash. Marking the open thread unread closes the reader. Summaries open
   in a small panel at the pointer instead of replacing the reader. Drag the summary title
   bar to move it; the first click away closes it without activating anything underneath.
-  With a context menu open, right-click another item to open its menu instead, or
-  right-click empty space to dismiss it. Left-clicking still closes the menu without
-  activating anything underneath.
+  Ctrl-click selects multiple emails without opening their threads; if a thread is already
+  open, it stays open as the first selected email, while Ctrl-clicking from an empty reader
+  selects without opening one. Right-click a selected email for a menu titled with the
+  selected count; its actions apply to every selected email. A plain click opens one email
+  and clears the selection. With a context menu open, right-click another item to open its
+  menu instead, or right-click empty space to dismiss it. Left-clicking still closes the
+  menu without activating anything underneath.
 - Right-click an account for quick customisation, filtering to that account, **Create
   custom view**, or Reconnect. These menus replace WebKit's page menu; normal text fields
   keep their own edit menu.
