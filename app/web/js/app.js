@@ -117,6 +117,14 @@ const GOOGLE_OAUTH_SCOPES = [
   "email",
   "profile",
 ];
+const SNIPPETS = [
+  {
+    id: "github",
+    name: "GitHub",
+    icon: "gitPullRequest",
+    description: "Pull request and issue activity from GitHub notification emails.",
+  },
+];
 
 const DEFAULT_PREFS = {
   theme: "fog",
@@ -133,6 +141,7 @@ const DEFAULT_PREFS = {
   badgePosition: "before-subject",
   labelPosition: "after-subject",
   emojiSkinTone: "default",
+  snippets: { github: true },
   sidebarWidth: null,
   listWidth: null,
   emailTheme: "fog",
@@ -159,7 +168,10 @@ const DEFAULT_PREFS = {
 /* -------------------------------------------------------------------------- */
 
 function loadPrefs() {
-  return { ...DEFAULT_PREFS };
+  return {
+    ...DEFAULT_PREFS,
+    snippets: { ...DEFAULT_PREFS.snippets },
+  };
 }
 
 const state = {
@@ -199,6 +211,8 @@ const state = {
   viewEditorKeyHandler: null,
   labelEditor: null,
   labelEditorKeyHandler: null,
+  snippetsModalKeyHandler: null,
+  snippetExpanded: new Set(),
   labelDrag: null,
   labelClickLockedUntil: 0,
   emojiPicker: null,
@@ -1639,6 +1653,7 @@ function mountThreadContent(thread, messages, account, options = {}) {
   const settling = Boolean(options.settle && expandedCount);
   inner.classList.toggle("is-settling", settling);
   content.innerHTML = threadBodyHtml(thread, messages, account, settling);
+  updateSnippetSlot();
   const settleTick = settling
     ? beginReaderSettle(state.selectedKey, expandedCount)
     : null;
@@ -1694,6 +1709,7 @@ function renderReader(options = {}) {
       reader.innerHTML = `${toolbarHtml(thread)}
         <div class="reader-inner">
           ${threadHeadHtml(thread, thread.message_count || 0)}
+          <div id="snippet-slot"></div>
           <div class="thread-content">
             <div class="thread-loading"><span class="spinner"></span><span>Loading thread</span></div>
           </div>
@@ -1734,6 +1750,7 @@ function renderReader(options = {}) {
   reader.innerHTML = `${toolbarHtml(thread)}
     <div class="reader-inner">
       ${threadHeadHtml(thread, messages.length)}
+      <div id="snippet-slot"></div>
       <div class="thread-content"></div>
     </div>`;
   state.readerChromeKey = state.selectedKey;
@@ -7132,6 +7149,336 @@ async function setRefreshMode(mode) {
   }
 }
 
+function normalizeSnippetPrefs(value) {
+  const source = value && typeof value === "object" ? value : {};
+  const snippets = {};
+  for (const snippet of SNIPPETS) {
+    snippets[snippet.id] =
+      typeof source[snippet.id] === "boolean" ? source[snippet.id] : true;
+  }
+  return snippets;
+}
+
+function snippetEnabled(id) {
+  const snippets = state.prefs.snippets || {};
+  return snippets[id] !== false;
+}
+
+function allSnippetsEnabled() {
+  return SNIPPETS.every((snippet) => snippetEnabled(snippet.id));
+}
+
+function snippetSwitchHtml(id, label, checked) {
+  return `<label class="switch"><input type="checkbox" data-snippet-toggle="${esc(
+    id
+  )}" aria-label="${esc(label)}" ${
+    checked ? "checked" : ""
+  }><span class="switch-track"><span class="switch-knob"></span></span></label>`;
+}
+
+function syncSnippetModalToggles(modal) {
+  if (!modal) return;
+  const all = allSnippetsEnabled();
+  for (const input of $$("input[data-snippet-toggle]", modal)) {
+    const id = input.dataset.snippetToggle;
+    input.checked = id === "all" ? all : snippetEnabled(id);
+  }
+}
+
+function openSnippetsModal() {
+  closeSnippetsModal();
+  const root = $("#modal-root");
+  if (!root) return;
+  state.prefs.snippets = normalizeSnippetPrefs(state.prefs.snippets);
+  state.modalOpen = true;
+  root.hidden = false;
+  root.innerHTML = `<div class="modal-backdrop" data-action="snippets-close"></div>
+    <div class="modal-sheet snippets-modal" role="dialog" aria-modal="true" aria-labelledby="snippets-modal-title">
+      <h2 class="modal-title" id="snippets-modal-title">Snippets</h2>
+      <p class="modal-text">Choose which snippets appear above supported emails.</p>
+      <div class="snippet-toggle-list">
+        <div class="pref-row snippet-toggle-row snippet-toggle-all">
+          <div class="pref-row-label">All snippets</div>
+          ${snippetSwitchHtml("all", "All snippets", allSnippetsEnabled())}
+        </div>
+        ${SNIPPETS.map(
+          (snippet) => `<div class="pref-row snippet-toggle-row">
+            <div class="snippet-toggle-main">
+              <span class="snippet-toggle-icon" aria-hidden="true">${icon(
+                snippet.icon,
+                15
+              )}</span>
+              <div class="pref-row-label">${esc(
+                snippet.name
+              )}<div class="pref-row-hint">${esc(
+                snippet.description
+              )}</div></div>
+            </div>
+            ${snippetSwitchHtml(
+              snippet.id,
+              `Show ${snippet.name} snippets`,
+              snippetEnabled(snippet.id)
+            )}
+          </div>`
+        ).join("")}
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn accent" data-action="snippets-close">Done</button>
+      </div>
+    </div>`;
+  const modal = $(".snippets-modal", root);
+  if (modal) {
+    modal.addEventListener("change", (event) => {
+      const input = event.target.closest("input[data-snippet-toggle]");
+      if (!input) return;
+      state.prefs.snippets = normalizeSnippetPrefs(state.prefs.snippets);
+      const id = input.dataset.snippetToggle;
+      if (id === "all") {
+        for (const snippet of SNIPPETS) {
+          state.prefs.snippets[snippet.id] = input.checked;
+        }
+      } else if (SNIPPETS.some((snippet) => snippet.id === id)) {
+        state.prefs.snippets[id] = input.checked;
+      }
+      syncSnippetModalToggles(modal);
+      savePrefs();
+    });
+  }
+  const keyHandler = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeSnippetsModal();
+  };
+  state.snippetsModalKeyHandler = keyHandler;
+  document.addEventListener("keydown", keyHandler, true);
+  window.setTimeout(() => {
+    const input = $(".snippet-toggle-all input", root);
+    if (input) input.focus({ preventScroll: true });
+  }, 20);
+}
+
+function closeSnippetsModal() {
+  if (state.snippetsModalKeyHandler) {
+    document.removeEventListener(
+      "keydown",
+      state.snippetsModalKeyHandler,
+      true
+    );
+  }
+  state.snippetsModalKeyHandler = null;
+  state.modalOpen = false;
+  const root = $("#modal-root");
+  if (root) {
+    root.hidden = true;
+    root.innerHTML = "";
+  }
+  updateSnippetSlot();
+  if (state.settingsOpen) {
+    window.setTimeout(() => {
+      $("[data-action='snippets-open']")?.focus({ preventScroll: true });
+    }, 0);
+  }
+}
+
+function formatSnippetDate(ms) {
+  const value = Number(ms) || 0;
+  if (!value) return "";
+  const date = new Date(value);
+  const now = new Date();
+  const options = {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  };
+  if (date.getFullYear() !== now.getFullYear()) options.year = "numeric";
+  return new Intl.DateTimeFormat(undefined, options).format(date);
+}
+
+function deploymentTone(status) {
+  const text = String(status || "").toLowerCase();
+  if (text.includes("ready")) return "ok";
+  if (
+    text.includes("building") ||
+    text.includes("deploying") ||
+    text.includes("queued")
+  ) {
+    return "warn";
+  }
+  if (
+    text.includes("error") ||
+    text.includes("fail") ||
+    text.includes("cancel")
+  ) {
+    return "bad";
+  }
+  return "";
+}
+
+function snippetActivityHtml(activity) {
+  const actor = displayText(activity.actor || "GitHub");
+  const action = esc(activity.action || "updated");
+  const stamp = Number(activity.date) || 0;
+  let dateAttribute = "";
+  if (stamp) {
+    try {
+      dateAttribute = ` datetime="${new Date(stamp).toISOString()}"`;
+    } catch (error) {
+      dateAttribute = "";
+    }
+  }
+  let extra = "";
+  if (activity.note) {
+    extra += `<p class="snippet-activity-note">${displayText(
+      activity.note
+    )}</p>`;
+  }
+  if (Array.isArray(activity.commits) && activity.commits.length) {
+    const total = Number(activity.commit_count) || activity.commits.length;
+    const extraCount = Math.max(0, total - activity.commits.length);
+    extra += `<ul class="snippet-commits">${activity.commits
+      .map(
+        (commit) =>
+          `<li><span class="snippet-sha">${esc(
+            commit.sha || ""
+          )}</span><span>${displayText(commit.title || "")}</span></li>`
+      )
+      .join("")}${
+      extraCount
+        ? `<li class="snippet-commit-more">+${extraCount} more commit${
+            extraCount === 1 ? "" : "s"
+          }</li>`
+        : ""
+    }</ul>`;
+  }
+  if (Array.isArray(activity.deployments) && activity.deployments.length) {
+    extra += `<div class="snippet-deployments">${activity.deployments
+      .map(
+        (deployment) =>
+          `<span class="snippet-deployment"><span>${displayText(
+            deployment.project || ""
+          )}</span><span class="snippet-deploy-status ${deploymentTone(
+            deployment.status
+          )}">${displayText(deployment.status || "")}</span></span>`
+      )
+      .join("")}</div>`;
+  }
+  return `<li class="snippet-activity kind-${esc(activity.kind || "update")}">
+    <span class="snippet-activity-node" aria-hidden="true"></span>
+    <div class="snippet-activity-main">
+      <div class="snippet-activity-head">
+        <span class="snippet-actor">${actor}</span>
+        <span class="snippet-action">${action}</span>
+        <time class="snippet-activity-date"${dateAttribute}>${esc(
+          formatSnippetDate(stamp)
+        )}</time>
+      </div>
+      ${extra}
+    </div>
+  </li>`;
+}
+
+function snippetCardHtml(thread, snippet) {
+  if (!snippet || snippet.id !== "github") return "";
+  const activities = Array.isArray(snippet.activities)
+    ? snippet.activities
+    : [];
+  if (!activities.length) return "";
+  const key = `${thread ? threadKey(thread.account_id, thread.id) : ""}:${
+    snippet.id
+  }`;
+  const expanded = state.snippetExpanded.has(key);
+  const ordered = activities
+    .map((activity, index) => ({ activity, index }))
+    .sort(
+      (first, second) =>
+        (Number(second.activity.date) || 0) -
+          (Number(first.activity.date) || 0) ||
+        second.index - first.index
+    )
+    .map((entry) => entry.activity);
+  const limit = 4;
+  const visible = expanded ? ordered : ordered.slice(0, limit);
+  const remaining = ordered.length - limit;
+  const url = String(snippet.url || "");
+  const validUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:pull|issues)\/\d+$/.test(
+    url
+  );
+  const titleHtml = validUrl
+    ? `<a class="snippet-title" href="${esc(
+        url
+      )}" target="_blank" rel="noreferrer">${displayText(
+        snippet.title || ""
+      )}</a>`
+    : `<span class="snippet-title">${displayText(snippet.title || "")}</span>`;
+  const openLink = validUrl
+    ? `<a class="snippet-open" href="${esc(
+        url
+      )}" target="_blank" rel="noreferrer" aria-label="Open on GitHub" title="Open on GitHub">${icon(
+        "external",
+        13
+      )}<span>Open</span></a>`
+    : "";
+  const kindLabel =
+    snippet.kind === "issue"
+      ? `Issue #${snippet.number}`
+      : `PR #${snippet.number}`;
+  const more =
+    ordered.length > limit
+      ? `<div class="snippet-foot"><button type="button" class="link-btn snippet-more" data-action="snippet-toggle" data-snippet="${esc(
+          snippet.id
+        )}" aria-expanded="${expanded}">${
+          expanded
+            ? "Show less"
+            : `Show ${remaining} more update${remaining === 1 ? "" : "s"}`
+        }</button></div>`
+      : "";
+  return `<section class="snippet-card" data-snippet-id="${esc(
+    snippet.id
+  )}" aria-label="${esc(snippet.provider || "GitHub")} snippet">
+    <div class="snippet-head">
+      <span class="snippet-icon" aria-hidden="true">${icon(
+        "gitPullRequest",
+        16
+      )}</span>
+      <div class="snippet-head-main">
+        <div class="snippet-kicker">
+          <span class="snippet-repo">${displayText(snippet.repo || "")}</span>
+          <span class="snippet-dot" aria-hidden="true"></span>
+          <span>${esc(kindLabel)}</span>
+          <span class="snippet-status tone-${esc(
+            snippet.tone || "open"
+          )}">${esc(snippet.status || "Open")}</span>
+        </div>
+        ${titleHtml}
+      </div>
+      ${openLink}
+    </div>
+    <ol class="snippet-activities">${visible
+      .map(snippetActivityHtml)
+      .join("")}</ol>
+    ${more}
+  </section>`;
+}
+
+function snippetSlotHtml(thread) {
+  const snippets = Array.isArray(state.selected?.snippets)
+    ? state.selected.snippets
+    : [];
+  return snippets
+    .filter((snippet) => snippet && snippet.id && snippetEnabled(snippet.id))
+    .map((snippet) => snippetCardHtml(thread, snippet))
+    .filter(Boolean)
+    .join("");
+}
+
+function updateSnippetSlot() {
+  const slot = $("#snippet-slot");
+  if (!slot) return;
+  slot.innerHTML = snippetSlotHtml(currentThread());
+}
+
 function renderSettings() {
   const pane = $("#settings-pane");
   pane.hidden = !state.settingsOpen;
@@ -7253,6 +7600,13 @@ function renderSettings() {
           <label class="switch"><input type="checkbox" data-pref="blockImages" aria-label="Block remote images" ${
             state.prefs.blockImages ? "checked" : ""
           }><span class="switch-track"><span class="switch-knob"></span></span></label>
+        </div>
+        <div class="pref-row snippet-setting-row">
+          <div class="pref-row-label">
+            Snippets
+            <div class="pref-row-hint">Summary cards above supported emails showing useful details, such as GitHub pull request activity.</div>
+          </div>
+          <button type="button" class="btn" data-action="snippets-open">Modify snippets</button>
         </div>
         <div class="pref-row">
           <div class="pref-row-label">Message width</div>
@@ -7858,6 +8212,7 @@ async function refreshState(options = {}) {
   state.version = data.version || state.version;
   if (!state.prefsLoaded && data.prefs && typeof data.prefs === "object") {
     state.prefs = Object.assign({}, DEFAULT_PREFS, data.prefs);
+    state.prefs.snippets = normalizeSnippetPrefs(data.prefs.snippets);
     state.prefsLoaded = true;
     applyPrefs(false);
     scheduleUpdateCheck();
@@ -11958,6 +12313,25 @@ async function handleAction(element, event) {
     case "settings":
       openSettings();
       return;
+    case "snippets-open":
+      openSnippetsModal();
+      return;
+    case "snippets-close":
+      closeSnippetsModal();
+      return;
+    case "snippet-toggle": {
+      const id = element.dataset.snippet || "";
+      if (!state.selectedKey || !id) return;
+      const key = `${state.selectedKey}:${id}`;
+      if (state.snippetExpanded.has(key)) state.snippetExpanded.delete(key);
+      else state.snippetExpanded.add(key);
+      updateSnippetSlot();
+      const button = $$(".snippet-more").find(
+        (candidate) => candidate.dataset.snippet === id
+      );
+      if (button) button.focus({ preventScroll: true });
+      return;
+    }
     case "folder":
       selectFolder(element.dataset.folder);
       return;

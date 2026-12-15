@@ -30,6 +30,7 @@ from .gmail import (
     label_color_payload,
     parse_message,
 )
+from .snippets import extract_snippets
 from .store import FOLDERS, Store
 from .sync import SyncManager
 from .updater import (
@@ -70,6 +71,7 @@ UI_PREF_DEFAULTS = {
     "badgePosition": "before-subject",
     "labelPosition": "after-subject",
     "emojiSkinTone": "default",
+    "snippets": {"github": True},
     "sidebarWidth": None,
     "listWidth": None,
     "emailTheme": "fog",
@@ -222,6 +224,13 @@ def _clean_ui_prefs(value: Any) -> dict[str, Any]:
         and update_interval in (1, 5, 8)
     ):
         prefs["updateInterval"] = update_interval
+    snippets = value.get("snippets")
+    cleaned_snippets = {"github": True}
+    if isinstance(snippets, dict):
+        for key in cleaned_snippets:
+            if isinstance(snippets.get(key), bool):
+                cleaned_snippets[key] = snippets[key]
+    prefs["snippets"] = cleaned_snippets
     return prefs
 
 
@@ -970,12 +979,16 @@ class ApiHandler(BaseHTTPRequestHandler):
                         account_id, thread_id, labels=labels
                     )
                     thread = self.app.store.get_thread(account_id, thread_id)
+        messages = entry.get("messages") or []
         self._send_json(
             entry
             | {
                 "thread": thread,
                 "draft": draft,
                 "drafts": legacy_drafts,
+                "snippets": extract_snippets(
+                    thread or entry.get("thread") or {}, messages
+                ),
             }
         )
 

@@ -69,6 +69,7 @@ app/
   gmail.py       OAuth helpers, Gmail REST client, MIME parser/builder
   sync.py        full/incremental sync, history paging, labels, older page tokens
   ai.py          OpenAI-compatible streaming summaries, prompt building, key isolation
+  snippets.py    local email snippets: GitHub notification summaries and activities
   updater.py     release asset download, SHA-256 verification, package install
   notifications.py desktop notifications, sounds, AI notification summaries
   theme.py       account colour palette
@@ -246,6 +247,32 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   pane width, including Reading and full-screen modes. Do not put it back inside the
   max-width reader-inner. Reader-inner top padding is intentional breathing room below
   the action bar.
+- Snippets are per-thread summary cards rendered in `#snippet-slot` between
+  `.thread-head` and `.thread-content` (above the messages, below the subject). Settings
+  → Reading has a Snippets row with brief copy and a **Modify snippets** button; it opens
+  a modal listing available snippets with a top-level **All snippets** switch plus one
+  switch per snippet. The modal toggles `state.prefs.snippets[id]` and saves through
+  `/api/prefs`; the master switch turns every available snippet on or off and reflects
+  whether all are enabled. `UI_PREF_DEFAULTS["snippets"]` starts as `{"github": true}`;
+  `_clean_ui_prefs` accepts only known boolean snippet ids. `SNIPPETS` in `app.js`
+  mirrors the available providers.
+- `app/snippets.py` computes snippets server-side in `/api/thread` (key `snippets`) so the
+  browser only renders structured data, never scraped HTML. The GitHub snippet requires a
+  GitHub notification subject `[owner/repo] Title (PR #N)` / `(Issue #N)` (the PR/Issue
+  word is optional for issue-style `(#N)` subjects), at least one message from
+  `notifications@github.com`, and at least one recognised activity. Activities cover
+  review requests, approvals, change requests, pushes with commit lines, merges,
+  closes/reopens, comments/reviews (first prose excerpt, skipping quoted diff lines),
+  mentions/assignments, opened, and labels; Vercel bot deployment tables become
+  deployment rows with project/status. Do not show snippets for every GitHub email: release
+  notices and unrecognised formats return no snippet. Status is derived from the activity
+  sequence (Merged/Closed/Approved/Changes requested/Review requested/Open) and returned
+  with `title`, `repo`, `number`, `url`, `kind`, `activities`. The card shows the repo,
+  PR/issue number, status pill, linked title and **Open** link (both `_blank` external
+  links), newest-first activities, commits, deployment status, comment excerpts, and the
+  first four activities with **Show N more updates** / **Show less** controlled by
+  `state.snippetExpanded` keyed by thread and snippet id. Escape closes the modal without
+  closing Settings.
 - Message width is controlled by `prefs.contentWidth`: standard 880px, wide 1120px
   (default), full. The server writes it to `<html data-content-width>` before paint.
 - Reply composer is never an overlay. Tray mode splits the reader vertically; panel
@@ -973,7 +1000,7 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 68 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+The 72 tests cover thread metadata extraction, plain-text fallback, inline/attachment
 parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates
 and label application/removal actions,
 account metadata, refresh intervals, user-label merging and label paging, Gmail label
@@ -982,8 +1009,10 @@ persistence and reset, folder paging, older-page fetching with Gmail page tokens
 notification default actions, archived-mail filtering, self-sent filtering, outgoing-name
 and ID-token fallbacks, AI signature/quote cleaning, AI, Google-setup, forwarded-order,
 and emoji skin-tone preference defaults, AI notification gating, contact name resolution,
-custom view filtering/default clearing, window geometry parsing/restoration/offscreen
-fallback, live single-instance socket preservation, release asset version matching and checksum
+custom view filtering/default clearing, GitHub snippet parsing/activity extraction and
+non-GitHub exclusions, snippet preference defaults, window geometry
+parsing/restoration/offscreen fallback, live single-instance socket preservation, release
+asset version matching and checksum
 selection, download digest verification, installer command construction, refresh error
 classification, reauthorisation skipping, startup notification aggregation, account
 signature storage, and a full sync plus lazy thread load using a fake Gmail client.

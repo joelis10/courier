@@ -780,6 +780,83 @@ for name, email, recipients, html, text, labels, date in long_messages:
     )
 finish(long_tid)
 
+github_tid = "t-github"
+github_subject = (
+    "Re: [mrzen/demo-app] Tidy checkout flow (PR #12)"
+)
+github_events = [
+    (
+        "vercel[bot]",
+        now - 30 * HOUR,
+        "@vercel[bot] left a comment (mrzen/demo-app#12)\n"
+        "The latest updates on your projects.\n\n"
+        "-- \nReply to this email directly or view it on GitHub",
+        "@vercel[bot] left a comment (mrzen/demo-app#12). Ready.",
+        '<p><a href="https://github.com/mrzen/demo-app/pull/12">'
+        "vercel[bot] left a comment</a></p>"
+        "<table><thead><tr><th>Project</th><th>Deployment</th>"
+        "<th>Actions</th><th>Updated</th></tr></thead><tbody><tr>"
+        "<td><a href='https://vercel.com/demo'>demo-app-preview</a></td>"
+        "<td><a href='https://vercel.com/demo/deploy'>Ready</a></td>"
+        "<td><a href='https://vercel.com/demo/preview'>Preview</a></td>"
+        "<td>Yesterday</td></tr></tbody></table>",
+    ),
+    (
+        "ana",
+        now - 26 * HOUR,
+        "@ana commented on this pull request.\n\n"
+        "Could we keep the summary line a little shorter on small screens?\n\n"
+        "> +const label = someVeryLongExpression;\n\n"
+        "-- \nReply to this email directly or view it on GitHub",
+        "@ana commented on this pull request.",
+        '<p><a href="https://github.com/ana">@ana</a> '
+        "commented on this pull request.</p>",
+    ),
+    (
+        "tom",
+        now - 22 * HOUR,
+        "@tom pushed 2 commits.\n\n"
+        "83c4da0702857b37edd1cd07dad4cc6c7172ea05  Shorten checkout summary copy.\n"
+        "160039de7d81eeb3666eb0875565f0531577a593  Tidy totals row spacing.\n\n"
+        "-- \nView it on GitHub",
+        "@tom pushed 2 commits.",
+        "<p><a href='https://github.com/tom'>@tom</a> pushed 2 commits.</p>",
+    ),
+    (
+        "tom",
+        now - 18 * HOUR,
+        "@tom approved this pull request.\n\n"
+        "Looks good to me.\n\n"
+        "-- \nReply to this email directly or view it on GitHub",
+        "@tom approved this pull request.",
+        "<p><a href='https://github.com/tom'>@tom</a> approved this pull request.</p>",
+    ),
+    (
+        "tom",
+        now - 16 * HOUR,
+        "Merged #12 into master.\n\n"
+        "-- \nReply to this email directly or view it on GitHub",
+        "Merged #12 into master.",
+        "<p>Merged #12 into master.</p>",
+    ),
+]
+for sender, date, text, snippet_text, html in github_events:
+    add(
+        "acct-work",
+        github_tid,
+        github_subject,
+        sender,
+        "notifications@github.com",
+        [me_work],
+        f'<div class="email-fragment">{html}</div>',
+        text,
+        date=date,
+        labels=["INBOX", "UNREAD", "IMPORTANT"],
+        snippet=snippet_text,
+    )
+finish(github_tid)
+attach_labels("acct-work", github_tid, ["Label_work"])
+
 print(f"Demo database at {DATA / 'courier.db'}")
 print("Threads:", len(store.all_thread_summaries()))
 print("Labels:", ", ".join(item["name"] for item in store.label_summary()))

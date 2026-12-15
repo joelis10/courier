@@ -34,6 +34,7 @@ from app.gmail import (
     parse_thread_full,
     refresh_failure,
 )
+from app.snippets import extract_snippets, github_snippet
 from app.store import Store
 from app.sync import SyncManager
 from app.updater import (
@@ -1426,6 +1427,210 @@ class AIBodyCleanTests(unittest.TestCase):
         self.assertEqual(_strip_thinking("<thinking>still thinking"), "")
 
 
+class SnippetTests(unittest.TestCase):
+    @staticmethod
+    def github_message(name, date, text, html=""):
+        return {
+            "id": f"m-{date}",
+            "from_name": name,
+            "from_email": "notifications@github.com",
+            "date": date,
+            "body_text": text,
+            "body_html": html,
+        }
+
+    def test_github_pull_request_activity_and_merge(self):
+        thread = {
+            "subject": (
+                "Re: [mrzen/martin-randall] MRA-939 Increase TTL for "
+                "ComCast. Add Claude SKILL. (PR #112)"
+            )
+        }
+        deployment_table = (
+            "<table><thead><tr><th>Project</th><th>Deployment</th>"
+            "<th>Actions</th><th>Updated</th></tr></thead><tbody><tr>"
+            "<td><a href='https://vercel.com/x'>martin-randall-booking-app</a></td>"
+            "<td><img alt='Ready'><a href='https://vercel.com/y'>Ready</a></td>"
+            "<td><a href='https://vercel.com/z'>Preview</a></td>"
+            "<td>Dec 14</td></tr></tbody></table>"
+        )
+        messages = [
+            self.github_message(
+                "tomhood87",
+                1000,
+                "@tomhood87 requested your review on: mrzen/martin-randall#112 "
+                "MRA-939 Increase TTL for ComCast. Add Claude SKILL..\n\n"
+                "-- \nReply to this email directly or view it on GitHub",
+            ),
+            self.github_message(
+                "vercel[bot]",
+                2000,
+                "@vercel[bot] left a comment (mrzen/martin-randall#112)\n"
+                "[vc]: #marker\nThe latest updates on your projects.\n\n"
+                "-- \nReply to this email directly",
+                deployment_table,
+            ),
+            self.github_message(
+                "tomhood87",
+                3000,
+                "@tomhood87 pushed 2 commits.\n\n"
+                "83c4da0702857b37edd1cd07dad4cc6c7172ea05  "
+                "MRA-921 Resolve auth overlay issue.\n"
+                "160039de7d81eeb3666eb0875565f0531577a593  "
+                "MRA-921 Incremental.\n\n-- \nView it on GitHub",
+            ),
+            self.github_message(
+                "tomhood87",
+                4000,
+                "Merged #112 into master.\n\n-- \nReply to this email directly",
+            ),
+        ]
+        snippets = extract_snippets(thread, messages)
+        self.assertEqual(len(snippets), 1)
+        snippet = snippets[0]
+        self.assertEqual(snippet["id"], "github")
+        self.assertEqual(snippet["kind"], "pull_request")
+        self.assertEqual(snippet["repo"], "mrzen/martin-randall")
+        self.assertEqual(snippet["number"], 112)
+        self.assertEqual(
+            snippet["title"],
+            "MRA-939 Increase TTL for ComCast. Add Claude SKILL.",
+        )
+        self.assertEqual(
+            snippet["url"],
+            "https://github.com/mrzen/martin-randall/pull/112",
+        )
+        self.assertEqual(snippet["status"], "Merged")
+        self.assertEqual(snippet["tone"], "merged")
+        self.assertEqual(
+            [activity["kind"] for activity in snippet["activities"]],
+            ["review_requested", "deployment", "pushed", "merged"],
+        )
+        self.assertEqual(
+            snippet["activities"][0]["action"], "requested your review"
+        )
+        self.assertEqual(
+            snippet["activities"][1]["deployments"],
+            [{"project": "martin-randall-booking-app", "status": "Ready"}],
+        )
+        self.assertEqual(
+            snippet["activities"][2]["commits"],
+            [
+                {
+                    "sha": "83c4da0",
+                    "title": "MRA-921 Resolve auth overlay issue.",
+                },
+                {"sha": "160039d", "title": "MRA-921 Incremental."},
+            ],
+        )
+        self.assertEqual(snippet["activities"][3]["action"], "merged #112 into master")
+
+    def test_github_comments_approval_and_excerpt(self):
+        thread = {
+            "subject": (
+                "Re: [mrzen/discover-adventure-web] Cache buster and admin "
+                "tool improvements (PR #17)"
+            )
+        }
+        messages = [
+            self.github_message(
+                "vercel[bot]",
+                1000,
+                "@vercel[bot] left a comment (mrzen/discover-adventure-web#17)\n"
+                "The latest updates on your projects.",
+                "<table><tr><td>discover-adventure-web</td>"
+                "<td>Ready</td></tr></table>",
+            ),
+            self.github_message(
+                "tomhood87",
+                2000,
+                "@tomhood87 commented on this pull request.\n\n"
+                "Have added a few notes to review. Could maybe get the LLM "
+                "to check.\n\n> +import \"server-only\";\n"
+                "> +const x = 1;\n\nThis and cacheBusterApiAccess are the "
+                "same function.\n\n-- \nReply to this email directly",
+            ),
+            self.github_message(
+                "tomhood87",
+                3000,
+                "@tomhood87 pushed 1 commit.\n\n"
+                "c720f632068ee984f212f2db70c3d9bb426edc33  "
+                "Merge branch 'master' into feature/cache-buster\n\n"
+                "-- \nView it on GitHub",
+            ),
+            self.github_message(
+                "tomhood87",
+                4000,
+                "@tomhood87 commented on this pull request.\n\n"
+                "> +export const requireAdminPageAccess = async (\n\n"
+                "Fair point, I hadn't thought about the redirect giving away "
+                "the path. Happy to keep the 404.\n\n"
+                "-- \nReply to this email directly",
+            ),
+            self.github_message(
+                "tomhood87",
+                5000,
+                "@tomhood87 approved this pull request.\n\n"
+                "This is looking a good and have tested the FE tooling.\n\n"
+                "-- \nReply to this email directly",
+            ),
+        ]
+        snippet = github_snippet(thread, messages)
+        self.assertIsNotNone(snippet)
+        self.assertEqual(snippet["status"], "Approved")
+        self.assertEqual(snippet["tone"], "approved")
+        self.assertEqual(
+            [activity["kind"] for activity in snippet["activities"]],
+            ["deployment", "commented", "pushed", "commented", "approved"],
+        )
+        self.assertEqual(
+            snippet["activities"][1]["note"],
+            "Have added a few notes to review. Could maybe get the LLM to check.",
+        )
+        self.assertEqual(
+            snippet["activities"][3]["note"],
+            "Fair point, I hadn't thought about the redirect giving away the "
+            "path. Happy to keep the 404.",
+        )
+        self.assertEqual(
+            snippet["activities"][4]["note"],
+            "This is looking a good and have tested the FE tooling.",
+        )
+
+    def test_github_issue_and_non_github_threads(self):
+        thread = {"subject": "[mrzen/app] Fix login redirect (Issue #5)"}
+        messages = [
+            self.github_message(
+                "ana", 1000, "@ana commented on this issue.\n\nStill happening."
+            ),
+            self.github_message(
+                "ana", 2000, "Closed #5 as completed.\n\n-- \nReply"
+            ),
+        ]
+        snippet = github_snippet(thread, messages)
+        self.assertIsNotNone(snippet)
+        self.assertEqual(snippet["kind"], "issue")
+        self.assertEqual(snippet["url"], "https://github.com/mrzen/app/issues/5")
+        self.assertEqual(snippet["status"], "Closed")
+        self.assertIsNone(
+            github_snippet(
+                {"subject": "[mrzen/app] Release v1.2.3"}, messages
+            )
+        )
+        self.assertIsNone(
+            github_snippet(
+                thread,
+                [
+                    {
+                        **messages[0],
+                        "from_email": "friend@example.com",
+                    }
+                ],
+            )
+        )
+        self.assertEqual(extract_snippets(thread, []), [])
+
+
 class UIPrefsTests(unittest.TestCase):
     def test_ai_and_google_setup_are_off_by_default(self):
         prefs = _clean_ui_prefs({})
@@ -1480,6 +1685,19 @@ class UIPrefsTests(unittest.TestCase):
         self.assertEqual(
             _clean_ui_prefs({"emojiSkinTone": "purple"})["emojiSkinTone"],
             "default",
+        )
+
+    def test_snippet_preferences_default_and_validate(self):
+        self.assertEqual(_clean_ui_prefs({})["snippets"], {"github": True})
+        self.assertEqual(
+            _clean_ui_prefs({"snippets": {"github": False}})["snippets"],
+            {"github": False},
+        )
+        self.assertEqual(
+            _clean_ui_prefs(
+                {"snippets": {"github": "no", "unknown": False}}
+            )["snippets"],
+            {"github": True},
         )
 
 
