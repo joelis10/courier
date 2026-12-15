@@ -11,11 +11,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from app.ai import _strip_thinking, clean_email_body
 from app.notifications import NotificationMonitor
-from app.server import _clean_ui_prefs, _outgoing_name
+from app.server import ApiHandler, _clean_ui_prefs, _outgoing_name
 from app.gmail import (
     GMAIL_LABEL_COLORS,
     GmailClient,
@@ -1122,6 +1123,53 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(rows["Label_one"]["local_color"], "#123456")
         self.assertIsNone(rows["Label_two"]["icon"])
         self.assertIsNone(rows["Label_two"]["local_color"])
+
+    def test_thread_action_applies_gmail_label(self):
+        self.store.replace_labels(
+            "a1",
+            [
+                {
+                    "id": "Label_work",
+                    "name": "Work",
+                    "type": "user",
+                    "color": {"backgroundColor": "#4A86E8"},
+                }
+            ],
+        )
+        calls = []
+        sent = []
+
+        class FakeGmail:
+            def modify_thread(
+                self, account_id, thread_id, *, add=None, remove=None
+            ):
+                calls.append((account_id, thread_id, add, remove))
+                return {}
+
+        handler = object.__new__(ApiHandler)
+        handler.server = SimpleNamespace(
+            app=SimpleNamespace(
+                store=self.store,
+                gmail=FakeGmail(),
+                state=lambda: {"ok": True},
+            )
+        )
+        handler._send_json = sent.append
+        payload = {
+            "account": "a1",
+            "id": "inbox",
+            "action": "label",
+            "label_id": "Label_work",
+        }
+        handler._thread_action(payload)
+        self.assertEqual(
+            calls, [("a1", "inbox", ["Label_work"], None)]
+        )
+        self.assertIn("Label_work", self.store.thread_labels("a1", "inbox"))
+        self.assertIn("Label_work", sent[0]["thread"]["labels"])
+        # Re-applying an existing label does not call Gmail again.
+        handler._thread_action(payload)
+        self.assertEqual(len(calls), 1)
 
     def test_manual_label_order_persists_and_resets(self):
         self.store.replace_labels(

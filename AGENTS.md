@@ -583,6 +583,25 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   read/unread. Right-clicking an unselected row clears the multi-selection first. The
   multi menu omits per-thread summaries and applies read/unread and spam/archive/delete
   state to the whole selection.
+- Label application uses `#label-picker` (`openLabelPicker`), anchored below the thread
+  toolbar tag button (`thread-label`, next to `star-thread`) or at the right-click
+  `state.contextPoint`. It lists labels available for every target account, marks labels
+  already on all targets with a check, and closes on outside click, Escape, resize, or
+  right-click. Choosing a label calls `applyLabelToThreads`, sending
+  `/api/thread/action` with `action:"label"` and the account-specific `label_id` for each
+  selected thread that lacks it, then refreshes state and shows an `Applied ...` toast.
+  The single and multi thread context menus include **Apply label** via `context-label`
+  and `context-selection-label`. Server `_thread_action` validates the label belongs to
+  the account, skips the Gmail call when already applied, and otherwise calls
+  `modify_thread(add=[label_id])` and updates local labels.
+- Drag-and-drop label application: thread rows are `draggable="true"` and `dragstart`
+  handles `.thread-row` before the sidebar's `.account-label-row` reorder drag, storing
+  `state.threadDrag` keys (the whole multi-selection when dragging a selected row).
+  `dragover`/`drop` onto `.account-label-row[data-label-account]` only accepts labels valid
+  for every dragged thread's account (account rows reject other accounts' mail; merged
+  All accounts rows require that account label id), highlights the target with
+  `.drag-label-target`, and calls `applyLabelToThreads`. `dragend` clears both label-drag
+  and thread-drag state; label reordering still uses `state.labelDrag`.
 - Reply/forward with no loaded messages shows a toast instead of failing silently. If a
   same-thread refresh fails after a send, `openThread` restores the previous messages and
   expansion state so Reply remains usable. Send validation errors and API failures also
@@ -885,8 +904,9 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 61 tests cover thread metadata extraction, plain-text fallback, inline/attachment
-parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates,
+The 62 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates
+and label application actions,
 account metadata, refresh intervals, user-label merging and label paging, Gmail label
 colour mapping, label API payloads, local icon/colour preservation, manual label order
 persistence and reset, folder paging, older-page fetching with Gmail page tokens,
@@ -908,8 +928,9 @@ focus, emoji picker categories/search/clear button and colon shortcode suggestio
 emoji skin-tone radio buttons, rendering, and insertion, confetti synonym ordering, the
 draft saved toast on navigation including already autosaved and new-email drafts,
 context menu right-click replacement and left-click absorption, Ctrl-click multi-email
-selection, multi-selection context menu title and bulk actions, Settings accent/skin-tone
-alignment, and the custom accent colour wheel, Settings
+selection, multi-selection context menu title and bulk actions, applying labels from the
+list context menu, thread toolbar, and drag-and-drop onto sidebar labels, Settings
+accent/skin-tone alignment, and the custom accent colour wheel, Settings
 navigation, the six-step Google setup modal, client JSON import and replacement
 confirmation, missing-scope warnings, AI acknowledgement and summary-action gating,
 context menus, the summary popover, the mailto copy menu, and the image viewer.

@@ -203,6 +203,8 @@ const state = {
   labelClickLockedUntil: 0,
   emojiPicker: null,
   emojiSuggest: null,
+  labelPicker: null,
+  threadDrag: null,
   expandedAccounts: new Set(["all"]),
   expandedLabelLists: new Set(),
   accountFilter: null,
@@ -1171,7 +1173,7 @@ function renderList() {
       const badgesAfterSubject = slot("after-subject");
       return `<div class="thread-row ${thread.unread ? "unread" : ""} ${
         selected ? "selected" : ""
-      }" role="option" aria-selected="${selected ? "true" : "false"}" tabindex="0"
+      }" role="option" aria-selected="${selected ? "true" : "false"}" tabindex="0" draggable="true"
         data-account="${esc(thread.account_id)}" data-thread="${esc(thread.id)}"
         title="${esc(`${sender}: ${subject}`)}">
         <button class="row-star ${thread.starred ? "starred" : ""}" data-action="star-row"
@@ -1300,6 +1302,7 @@ function toolbarHtml(thread) {
       <button class="icon-btn ${thread.starred ? "starred" : ""}" data-action="star-thread" aria-label="${
         thread.starred ? "Unstar" : "Star"
       }" title="${thread.starred ? "Unstar" : "Star"}">${icon("star", 17)}</button>
+      <button class="icon-btn" data-action="thread-label" data-label-picker-anchor aria-label="Apply label" title="Apply label" aria-haspopup="dialog">${icon("tag", 17)}</button>
       <button class="icon-btn" data-action="mark-unread" aria-label="${
         thread.unread ? "Mark read" : "Mark unread"
       }" title="${thread.unread ? "Mark read" : "Mark unread"}">${icon("mail", 17)}</button>
@@ -8587,6 +8590,284 @@ async function actOnThreads(action, threads) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Label picker                                                               */
+/* -------------------------------------------------------------------------- */
+
+function closeLabelPicker() {
+  const picker = state.labelPicker;
+  const root = $("#label-picker");
+  if (root) {
+    root.hidden = true;
+    root.innerHTML = "";
+  }
+  if (picker?.anchor) {
+    picker.anchor.setAttribute("aria-expanded", "false");
+    picker.anchor.removeAttribute("aria-controls");
+  }
+  state.labelPicker = null;
+}
+
+function labelPickerRoot() {
+  let root = $("#label-picker");
+  if (root) return root;
+  root = document.createElement("div");
+  root.id = "label-picker";
+  root.className = "label-picker";
+  root.hidden = true;
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Apply label");
+  document.body.appendChild(root);
+  root.addEventListener("click", (event) => {
+    const picker = state.labelPicker;
+    if (!picker) return;
+    const item = event.target.closest(".label-picker-item");
+    if (!item) return;
+    const label = picker.labels[Number(item.dataset.labelIndex)];
+    if (!label) return;
+    const threads = picker.threads;
+    closeLabelPicker();
+    void applyLabelToThreads(threads, label);
+  });
+  return root;
+}
+
+function positionLabelPicker() {
+  const picker = state.labelPicker;
+  const root = $("#label-picker");
+  if (!picker || !root || root.hidden) return;
+  const width = root.offsetWidth || 230;
+  const height = root.offsetHeight || 180;
+  let left;
+  let top;
+  if (picker.anchor && picker.anchor.isConnected) {
+    const rect = picker.anchor.getBoundingClientRect();
+    left = Math.min(
+      Math.max(8, rect.left),
+      Math.max(8, window.innerWidth - width - 8)
+    );
+    top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - height - 6);
+    }
+  } else {
+    left = Math.min(
+      Math.max(8, picker.x),
+      Math.max(8, window.innerWidth - width - 8)
+    );
+    top = picker.y + 4;
+    if (top + height > window.innerHeight - 8) {
+      top = Math.max(8, picker.y - height - 4);
+    }
+  }
+  root.style.left = `${left}px`;
+  root.style.top = `${top}px`;
+}
+
+function openLabelPicker(threads, options = {}) {
+  const list = (threads || []).filter(Boolean);
+  if (!list.length) return;
+  const anchor = options.anchor || null;
+  if (anchor && state.labelPicker?.anchor === anchor) {
+    closeLabelPicker();
+    return;
+  }
+  const accounts = Array.from(new Set(list.map((thread) => thread.account_id)));
+  const labels = (state.labels || [])
+    .filter(
+      (label) =>
+        label.ids &&
+        accounts.every((accountId) => Boolean(label.ids[accountId]))
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+  closeLabelPicker();
+  const root = labelPickerRoot();
+  state.labelPicker = {
+    threads: list,
+    labels,
+    anchor,
+    x: Number(options.x) || 0,
+    y: Number(options.y) || 0,
+  };
+  if (anchor) {
+    anchor.setAttribute("aria-expanded", "true");
+    anchor.setAttribute("aria-controls", "label-picker");
+  }
+  const title =
+    list.length > 1 ? `Apply label to ${list.length} emails` : "Apply label";
+  const primaryAccount = accounts[0];
+  const items = labels
+    .map((label, index) => {
+      const bucket =
+        (label.accounts && label.accounts[primaryAccount]) || label;
+      const color = /^#[0-9a-f]{6}$/i.test(bucket.color || label.color || "")
+        ? bucket.color || label.color
+        : "";
+      const iconName = bucket.icon || label.icon || "tag";
+      const applied = list.every((thread) => {
+        const id = label.ids?.[thread.account_id];
+        return id && (thread.labels || []).includes(id);
+      });
+      return `<button type="button" class="label-picker-item ${
+        applied ? "applied" : ""
+      }" data-label-index="${index}" role="menuitem">
+        <span class="label-picker-icon" style="${
+          color ? `color:${esc(color)}` : ""
+        }">${icon(iconName, 15)}</span>
+        <span class="label-picker-name">${esc(label.name)}</span>
+        ${
+          applied
+            ? `<span class="label-picker-check">${icon("check", 13)}</span>`
+            : ""
+        }
+      </button>`;
+    })
+    .join("");
+  const empty =
+    accounts.length > 1
+      ? "No labels shared by these accounts."
+      : "No labels for this account.";
+  root.innerHTML = `<div class="label-picker-title">${esc(title)}</div>
+    <div class="label-picker-list" role="menu">${
+      items || `<div class="label-picker-empty">${empty}</div>`
+    }</div>`;
+  root.hidden = false;
+  positionLabelPicker();
+  const first = $(".label-picker-item", root);
+  if (first) {
+    setTimeout(() => first.focus({ preventScroll: true }), 0);
+  }
+}
+
+async function applyLabelToThreads(threads, label) {
+  const list = (threads || []).filter(Boolean);
+  if (!list.length || !label) return;
+  const pending = [];
+  for (const thread of list) {
+    const labelId = label.ids?.[thread.account_id] || "";
+    if (!labelId) continue;
+    if ((thread.labels || []).includes(labelId)) continue;
+    pending.push({ thread, labelId });
+  }
+  if (!pending.length) {
+    toast("Label already applied");
+    return;
+  }
+  const results = await Promise.allSettled(
+    pending.map(async ({ thread, labelId }) => {
+      const data = await api("/api/thread/action", {
+        method: "POST",
+        body: {
+          account: thread.account_id,
+          id: thread.id,
+          action: "label",
+          label_id: labelId,
+        },
+      });
+      return { thread, data };
+    })
+  );
+  let failure = null;
+  let applied = 0;
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      applied += 1;
+      const { thread, data } = result.value;
+      if (data.thread) {
+        setThreadLocal(thread.account_id, thread.id, data.thread);
+      }
+    } else if (!failure) {
+      failure = result.reason;
+    }
+  }
+  if (applied) {
+    await refreshState({ quiet: true });
+    renderList();
+  }
+  if (failure) {
+    toast(failure.message || "Could not apply the label", true);
+  } else if (applied) {
+    toast(`Applied ${label.name}`);
+  }
+}
+
+function clearThreadDrag() {
+  state.threadDrag = null;
+  $$(".thread-row.dragging-email").forEach((row) =>
+    row.classList.remove("dragging-email")
+  );
+  $$(".account-label-row.drag-label-target").forEach((row) =>
+    row.classList.remove("drag-label-target")
+  );
+}
+
+function threadDragTargets() {
+  if (!state.threadDrag) return [];
+  const keys = new Set(state.threadDrag.keys);
+  const byKey = new Map(state.threads.map((thread) => [thread.key, thread]));
+  if (state.selected?.thread?.key) {
+    byKey.set(state.selected.thread.key, state.selected.thread);
+  }
+  return Array.from(keys)
+    .map((key) => byKey.get(key))
+    .filter(Boolean);
+}
+
+function labelEntryForDrop(row, threads) {
+  if (!row || !threads.length) return null;
+  const accountKey = row.dataset.labelAccount || "";
+  if (!accountKey) return null;
+  const name = String(row.dataset.label || "").toLowerCase();
+  const label = (state.labels || []).find(
+    (entry) => entry.name.toLowerCase() === name
+  );
+  if (!label || !label.ids) return null;
+  if (accountKey !== "all") {
+    if (!threads.every((thread) => thread.account_id === accountKey)) {
+      return null;
+    }
+    if (!label.ids[accountKey]) return null;
+  } else if (!threads.every((thread) => label.ids[thread.account_id])) {
+    return null;
+  }
+  return label;
+}
+
+function threadLabelDropTarget(event) {
+  if (!state.threadDrag) return null;
+  const row = event.target.closest?.(
+    ".account-label-row[data-label-account]"
+  );
+  if (!row) return null;
+  const threads = threadDragTargets();
+  const label = labelEntryForDrop(row, threads);
+  if (!label) return null;
+  return { row, threads, label };
+}
+
+function handleThreadLabelDragOver(event) {
+  const hit = threadLabelDropTarget(event);
+  const rows = $$(".account-label-row.drag-label-target");
+  if (!hit) {
+    rows.forEach((row) => row.classList.remove("drag-label-target"));
+    return;
+  }
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  for (const row of rows) {
+    if (row !== hit.row) row.classList.remove("drag-label-target");
+  }
+  hit.row.classList.add("drag-label-target");
+}
+
+async function dropThreadOnLabel(event) {
+  const hit = threadLabelDropTarget(event);
+  clearThreadDrag();
+  if (!hit) return;
+  event.preventDefault();
+  await applyLabelToThreads(hit.threads, hit.label);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Menus and toast                                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -8702,6 +8983,12 @@ function openThreadContextMenu(thread, x, y) {
     icon: "mail",
     attrs,
   });
+  items.push({
+    label: "Apply label",
+    action: "context-label",
+    icon: "tag",
+    attrs,
+  });
   if (labels.has("SPAM")) {
     items.push({ label: "Not spam", action: "context-inbox", icon: "inbox", attrs });
   } else if (labels.has("TRASH")) {
@@ -8725,6 +9012,11 @@ function openThreadSelectionContextMenu(threads, x, y) {
     label: anyUnread ? "Mark as read" : "Mark as unread",
     action: anyUnread ? "context-selection-read" : "context-selection-unread",
     icon: "mail",
+  });
+  items.push({
+    label: "Apply label",
+    action: "context-selection-label",
+    icon: "tag",
   });
   const allSpam = list.every((thread) =>
     (thread.labels || []).includes("SPAM")
@@ -11325,6 +11617,14 @@ async function handleAction(element, event) {
       if (thread) toggleStarRow(thread.account_id, thread.id);
       return;
     }
+    case "thread-label": {
+      const thread = currentThread();
+      if (thread) {
+        const anchor = element.closest(".icon-btn") || element;
+        openLabelPicker([thread], { anchor });
+      }
+      return;
+    }
     case "mark-unread": {
       const thread = currentThread();
       if (thread) await actOnThread(thread.unread ? "read" : "unread");
@@ -11419,6 +11719,20 @@ async function handleAction(element, event) {
     case "context-inbox": {
       const thread = threadFromElement(element);
       if (thread) await actOnThread("inbox", { thread });
+      return;
+    }
+    case "context-label": {
+      const thread = threadFromElement(element);
+      if (!thread) return;
+      const point = state.contextPoint || { x: 16, y: 16 };
+      openLabelPicker([thread], { x: point.x, y: point.y });
+      return;
+    }
+    case "context-selection-label": {
+      const threads = selectedThreadsForSelection();
+      if (!threads.length) return;
+      const point = state.contextPoint || { x: 16, y: 16 };
+      openLabelPicker(threads, { x: point.x, y: point.y });
       return;
     }
     case "context-selection-read":
@@ -11971,6 +12285,13 @@ function bindEvents() {
       ) {
         closeEmojiSuggestions();
       }
+      if (
+        state.labelPicker &&
+        !event.target.closest?.("#label-picker") &&
+        !event.target.closest?.("[data-label-picker-anchor]")
+      ) {
+        closeLabelPicker();
+      }
     },
     true
   );
@@ -11978,9 +12299,31 @@ function bindEvents() {
   window.addEventListener("resize", () => {
     if (state.emojiSuggest) closeEmojiSuggestions();
     positionEmojiPicker();
+    if (state.labelPicker) positionLabelPicker();
   });
 
   document.addEventListener("dragstart", (event) => {
+    const threadRow = event.target.closest?.(".thread-row");
+    if (threadRow) {
+      const accountId = threadRow.dataset.account;
+      const threadId = threadRow.dataset.thread;
+      if (!accountId || !threadId || !threadFromElement(threadRow)) {
+        event.preventDefault();
+        return;
+      }
+      const key = threadKey(accountId, threadId);
+      const keys =
+        state.threadSelection.size > 1 && state.threadSelection.has(key)
+          ? Array.from(state.threadSelection)
+          : [key];
+      state.threadDrag = { keys };
+      threadRow.classList.add("dragging-email");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "copy";
+        event.dataTransfer.setData("text/plain", `courier-thread:${key}`);
+      }
+      return;
+    }
     const row = event.target.closest?.(
       ".account-label-row[draggable='true']"
     );
@@ -12000,6 +12343,10 @@ function bindEvents() {
   });
 
   document.addEventListener("dragover", (event) => {
+    if (state.threadDrag) {
+      handleThreadLabelDragOver(event);
+      return;
+    }
     const drag = state.labelDrag;
     if (!drag) return;
     const row = labelDropRow(event, drag);
@@ -12023,6 +12370,16 @@ function bindEvents() {
   });
 
   document.addEventListener("dragleave", (event) => {
+    if (state.threadDrag) {
+      const row = event.target.closest?.(
+        ".account-label-row[data-label-account]"
+      );
+      if (!row) return;
+      const related = event.relatedTarget;
+      if (related && row.contains(related)) return;
+      row.classList.remove("drag-label-target");
+      return;
+    }
     if (!state.labelDrag) return;
     const row = event.target.closest?.(
       ".account-label-row[draggable='true']"
@@ -12034,11 +12391,19 @@ function bindEvents() {
   });
 
   document.addEventListener("drop", async (event) => {
+    if (state.threadDrag) {
+      await dropThreadOnLabel(event);
+      return;
+    }
     await dropAccountLabel(event);
   });
-  document.addEventListener("dragend", clearLabelDrag);
+  document.addEventListener("dragend", () => {
+    clearLabelDrag();
+    clearThreadDrag();
+  });
 
   document.addEventListener("contextmenu", (event) => {
+    if (state.labelPicker) closeLabelPicker();
     let target = event.target;
     if (state.menuOpen) {
       const insidePopover = Boolean(
@@ -12226,6 +12591,12 @@ function bindEvents() {
       return;
     }
     if (event.key === "Escape") {
+      if (state.labelPicker) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeLabelPicker();
+        return;
+      }
       if (state.contextSummary) {
         closeContextSummary();
         return;

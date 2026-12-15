@@ -1234,6 +1234,21 @@ class ApiHandler(BaseHTTPRequestHandler):
             labels.discard("SPAM")
             labels.add("TRASH")
             store.update_thread(account_id, thread_id, labels=sorted(labels))
+        elif action == "label":
+            label_id = str(payload.get("label_id") or "")
+            label = store.get_label(account_id, label_id) if label_id else None
+            if not label:
+                raise ApiError("Label not found.", 404)
+            if label_id not in labels:
+                try:
+                    gmail.modify_thread(account_id, thread_id, add=[label_id])
+                except GmailError as exc:
+                    if exc.status != 404:
+                        raise
+                    drop_missing()
+                    return
+                labels.add(label_id)
+                store.update_thread(account_id, thread_id, labels=sorted(labels))
         else:
             raise ApiError("Unknown action.")
         self._send_json({"thread": store.get_thread(account_id, thread_id), "state": self.app.state()})
