@@ -9169,39 +9169,39 @@ function animateDropToFolder(dragState, hit, event) {
   for (let index = 0; index < stackCount; index += 1) {
     const card = document.createElement("div");
     card.className = "thread-drop-card";
-    card.style.left = `${point.x - 26}px`;
-    card.style.top = `${point.y - 17}px`;
+    card.style.left = `${point.x - 30}px`;
+    card.style.top = `${point.y - 20}px`;
     document.body.appendChild(card);
     const offset = index - (stackCount - 1) / 2;
-    const offsetX = offset * 4;
-    const offsetY = offset * -3;
-    const rotation = offset * 4;
+    const offsetX = offset * 5;
+    const offsetY = offset * -4;
+    const rotation = offset * 5;
     const dx = targetX - point.x + offsetX * 0.25;
     const dy = targetY - point.y + offsetY * 0.25;
-    const delay = index * 18;
+    const delay = index * 24;
     const remove = () => card.remove();
     if (typeof card.animate === "function") {
       try {
         const animation = card.animate(
           [
             {
-              transform: `translate(${offsetX}px, ${offsetY}px) rotate(${rotation}deg) scale(1)`,
+              transform: `translate(${offsetX}px, ${offsetY}px) rotate(${rotation}deg) scale(1.08)`,
               opacity: 1,
             },
             {
-              transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(0.5)`,
-              opacity: 0.15,
+              transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(0.48)`,
+              opacity: 0.12,
             },
           ],
           {
-            duration: 240,
+            duration: 340,
             delay,
             easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
             fill: "forwards",
           }
         );
         animations.push(animation.finished.then(remove, remove));
-        setTimeout(remove, 360 + delay);
+        setTimeout(remove, 460 + delay);
       } catch (error) {
         remove();
       }
@@ -9211,7 +9211,7 @@ function animateDropToFolder(dragState, hit, event) {
   }
   rows.forEach((row, index) => {
     const rect = row.getBoundingClientRect();
-    const delay = Math.min(index, 4) * 12;
+    const delay = Math.min(index, 4) * 14;
     const collapse = () => {
       row.style.display = "none";
     };
@@ -9237,14 +9237,14 @@ function animateDropToFolder(dragState, hit, event) {
             },
           ],
           {
-            duration: 220,
+            duration: 280,
             delay,
             easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
             fill: "forwards",
           }
         );
         animations.push(animation.finished.then(collapse, collapse));
-        setTimeout(collapse, 340 + delay);
+        setTimeout(collapse, 420 + delay);
       } catch (error) {
         collapse();
       }
