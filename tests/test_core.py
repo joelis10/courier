@@ -1398,6 +1398,25 @@ class UIPrefsTests(unittest.TestCase):
             "latest-first",
         )
 
+    def test_emoji_skin_tone_defaults_and_validates(self):
+        self.assertEqual(_clean_ui_prefs({})["emojiSkinTone"], "default")
+        for tone in (
+            "default",
+            "light",
+            "medium-light",
+            "medium",
+            "medium-dark",
+            "dark",
+        ):
+            self.assertEqual(
+                _clean_ui_prefs({"emojiSkinTone": tone})["emojiSkinTone"],
+                tone,
+            )
+        self.assertEqual(
+            _clean_ui_prefs({"emojiSkinTone": "purple"})["emojiSkinTone"],
+            "default",
+        )
+
 
 class UpdateTests(unittest.TestCase):
     class FakeDownload:

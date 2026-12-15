@@ -132,6 +132,7 @@ const DEFAULT_PREFS = {
   forwardedOrder: "latest-first",
   badgePosition: "before-subject",
   labelPosition: "after-subject",
+  emojiSkinTone: "default",
   sidebarWidth: null,
   listWidth: null,
   emailTheme: "fog",
@@ -289,10 +290,53 @@ function normalizeEmojiText(value) {
     .replace(/\s+/g, " ");
 }
 
+const EMOJI_SKIN_TONE_INDEX = {
+  light: 0,
+  "medium-light": 1,
+  medium: 2,
+  "medium-dark": 3,
+  dark: 4,
+};
+
+const EMOJI_SYNONYM_OVERRIDES = {
+  "🎉": ["confetti", "celebrate", "yay", "cheers", "congrats"],
+  "🎊": ["confetti", "celebrate", "yay", "congrats"],
+  "🥳": ["party", "celebrate", "cheers", "yay"],
+  "😂": ["lmao", "rofl", "lol", "cracking up"],
+  "🤣": ["lmao", "rofl", "lol", "hysterical"],
+  "😭": ["sob", "crying", "weep", "sad"],
+  "😊": ["happy", "smile", "warm", "grateful"],
+  "😍": ["love", "crush", "adorable", "obsessed"],
+  "❤️": ["love", "favourite", "favorite", "romance"],
+  "✅": ["yes", "done", "approved", "success", "complete"],
+  "❌": ["no", "wrong", "error", "fail", "failed"],
+  "👍": ["like", "yes", "approve", "ok", "good", "thumbs up"],
+  "👎": ["dislike", "no", "bad", "thumbs down"],
+  "🔥": ["lit", "awesome", "popular", "hot"],
+  "✨": ["sparkle", "shine", "magic", "special"],
+  "🙏": ["please", "thanks", "thank you", "pray"],
+  "👏": ["applause", "bravo", "congrats", "well done"],
+  "🤔": ["hmm", "thinking", "ponder", "curious"],
+  "🎂": ["cake", "bday", "birthday", "anniversary"],
+  "🎁": ["gift", "present", "surprise"],
+  "💡": ["idea", "tip", "lightbulb", "suggestion"],
+  "🎯": ["target", "goal", "bullseye", "aim"],
+};
+
 const EMOJI_ENTRIES = EMOJI.map(
-  ([char, name, shortcodeText, keywordText, category], index) => {
+  (
+    [char, name, shortcodeText, keywordText, category, skinVariants = []],
+    index
+  ) => {
     const shortcodes = shortcodeText ? shortcodeText.split("|") : [];
     const keywords = keywordText ? keywordText.split("|") : [];
+    const keywordSet = new Set(
+      keywords.map(normalizeEmojiText).filter(Boolean)
+    );
+    for (const extra of EMOJI_SYNONYM_OVERRIDES[char] || []) {
+      const normalized = normalizeEmojiText(extra);
+      if (normalized) keywordSet.add(normalized);
+    }
     return {
       char,
       name,
@@ -303,7 +347,8 @@ const EMOJI_ENTRIES = EMOJI.map(
       shortcodesNorm: shortcodes.map(normalizeEmojiText),
       nameLower: name.toLowerCase(),
       nameNorm: normalizeEmojiText(name),
-      keywordsNorm: keywords.map(normalizeEmojiText).filter(Boolean),
+      keywordsNorm: Array.from(keywordSet),
+      skinVariants,
     };
   }
 );
@@ -326,6 +371,19 @@ for (const entry of EMOJI_ENTRIES) {
 const EMOJI_DEFAULT_SUGGESTIONS = EMOJI_QUICK_DEFAULT.map((char) =>
   EMOJI_BY_CHAR.get(char)
 ).filter(Boolean);
+
+function emojiCharForEntry(entry) {
+  if (!entry) return "";
+  const toneIndex = EMOJI_SKIN_TONE_INDEX[state.prefs.emojiSkinTone];
+  if (
+    Number.isInteger(toneIndex) &&
+    Array.isArray(entry.skinVariants) &&
+    entry.skinVariants[toneIndex]
+  ) {
+    return entry.skinVariants[toneIndex];
+  }
+  return entry.char;
+}
 
 function esc(value) {
   return String(value ?? "")
@@ -2443,33 +2501,21 @@ function adoptDataImages(editor, composer) {
   }
 }
 
-function saveComposerDraft(composer) {
-  if (!composer || composer.sending || composer.sent) return;
-  if (composer.draftPromise) {
-    composer.draftQueued = true;
-    return;
-  }
+function buildComposerDraft(composer) {
   const form = $("#composer .composer-form");
   const editor = $(".composer-editor", form);
-  if (!form || !editor) return;
+  if (!form || !editor) return null;
   if (estimateComposerMime(composer).tooLarge) {
     composer.draftError = true;
-    return;
+    return null;
   }
-  const seq = (composer.draftSeq || 0) + 1;
-  composer.draftSeq = seq;
-  const to = $(".composer-to", form)?.value || "";
-  const cc = $(".composer-cc", form)?.value || "";
-  const bcc = $(".composer-bcc", form)?.value || "";
-  const subject =
-    $(".composer-subject", form)?.value ?? composer.subject ?? "";
   adoptDataImages(editor, composer);
   const outgoing = composerOutgoing(editor, composer);
-  const draft = {
-    to,
-    cc,
-    bcc,
-    subject,
+  return {
+    to: $(".composer-to", form)?.value || "",
+    cc: $(".composer-cc", form)?.value || "",
+    bcc: $(".composer-bcc", form)?.value || "",
+    subject: $(".composer-subject", form)?.value ?? composer.subject ?? "",
     html: outgoing.html,
     text: outgoing.text,
     attachments: outgoing.attachments,
@@ -2477,6 +2523,18 @@ function saveComposerDraft(composer) {
     references: composer.references || "",
     updatedAt: Date.now(),
   };
+}
+
+function saveComposerDraft(composer, prebuiltDraft = null) {
+  if (!composer || composer.sending || composer.sent) return;
+  if (composer.draftPromise) {
+    composer.draftQueued = true;
+    return;
+  }
+  const draft = prebuiltDraft || buildComposerDraft(composer);
+  if (!draft) return;
+  const seq = (composer.draftSeq || 0) + 1;
+  composer.draftSeq = seq;
   if (!draftHasContent(draft)) {
     deleteComposerDraft(composer);
     composer.draftSignature = "";
@@ -2507,7 +2565,7 @@ function saveComposerDraft(composer) {
     },
   })
     .then((data) => {
-      if (seq !== composer.draftSeq) return;
+      if (seq !== composer.draftSeq) return false;
       const first = !composer.draftId;
       if (first) composer.createdDraft = true;
       composer.draftError = false;
@@ -2518,18 +2576,20 @@ function saveComposerDraft(composer) {
       composer.draftReady = true;
       clearLegacyDraft(composer);
       if (first && !composer.sending) refreshState({ quiet: true });
+      return true;
     })
     .catch((error) => {
-      if (seq !== composer.draftSeq) return;
+      if (seq !== composer.draftSeq) return false;
       if (error.aborted && composer.draftCancelled) {
         composer.draftCancelled = false;
-        return;
+        return false;
       }
-      if (composer.sending) return;
+      if (composer.sending) return false;
       if (!composer.draftError) {
         composer.draftError = true;
         toast("Draft could not be saved to Gmail", true, 5000);
       }
+      return false;
     });
   composer.draftPromise = request;
   request.finally(() => {
@@ -3376,7 +3436,7 @@ function openComposer(kind, options = {}) {
   }
 
   if (state.composer) {
-    saveComposerDraft(state.composer);
+    flushComposerDraftBeforeLeaving(state.composer);
   }
 
   const targets = message
@@ -3471,12 +3531,46 @@ function openComposer(kind, options = {}) {
   void enrichRecipientNames(composer);
 }
 
+function flushComposerDraftBeforeLeaving(composer) {
+  if (!composer) return;
+  if (state.draftTimer) {
+    clearTimeout(state.draftTimer);
+    state.draftTimer = null;
+  }
+  const snapshot = buildComposerDraft(composer);
+  if (!snapshot) return;
+  const previous = composer.draftPromise;
+  composer.draftQueued = false;
+  const savePromise = (
+    previous ? previous.catch(() => false) : Promise.resolve(false)
+  )
+    .then((previousSaved) => {
+      if (previous && composer.draftPromise === previous) {
+        composer.draftPromise = null;
+      }
+      if (composer.sending || composer.sent) return false;
+      const pendingSave = saveComposerDraft(composer, snapshot);
+      if (pendingSave) return pendingSave;
+      return Boolean(previousSaved);
+    });
+  savePromise
+    .then((saved) => {
+      if (saved) toast("Draft saved to Gmail");
+    })
+    .catch(() => {});
+}
+
 function closeComposer(options = {}) {
   if (!state.composer) return;
+  const composer = state.composer;
   closeContactMenu();
+  if (state.draftTimer) {
+    clearTimeout(state.draftTimer);
+    state.draftTimer = null;
+  }
   let pending = null;
-  if (!options.discard) saveComposerDraft(state.composer);
-  else if (!options.draftHandled) pending = deleteComposerDraft(state.composer);
+  if (!options.discard) flushComposerDraftBeforeLeaving(composer);
+  else if (!options.draftHandled) pending = deleteComposerDraft(composer);
   state.composer = null;
   const host = $("#composer");
   host.hidden = true;
@@ -5879,7 +5973,7 @@ function openSignatureLinkRow() {
   row.hidden = false;
   textInput.value = selectedText;
   input.value = "";
-  input.focus();
+  textInput.focus();
 }
 
 function hideSignatureLinkRow() {
@@ -7071,6 +7165,28 @@ function renderSettings() {
             { value: "after-subject", label: "After subject" },
           ])}
         </div>
+        <div class="field-grid">
+          <label for="emoji-skin-tone-select">Emoji skin tone</label>
+          <select id="emoji-skin-tone-select" class="settings-select" aria-label="Default emoji skin tone">
+            ${[
+              ["default", "Default"],
+              ["light", "Light"],
+              ["medium-light", "Medium-light"],
+              ["medium", "Medium"],
+              ["medium-dark", "Medium-dark"],
+              ["dark", "Dark"],
+            ]
+              .map(
+                ([value, label]) =>
+                  `<option value="${value}" ${
+                    (state.prefs.emojiSkinTone || "default") === value
+                      ? "selected"
+                      : ""
+                  }>${label}</option>`
+              )
+              .join("")}
+          </select>
+        </div>
       </div>
     </section>
 
@@ -7427,7 +7543,11 @@ function openSettings(focus = null) {
     if (focus === "updates") refreshUpdateOperation();
     return;
   }
-  if (state.composer) captureComposerFields();
+  const enteringSettings = !state.settingsOpen;
+  if (state.composer) {
+    captureComposerFields();
+    if (enteringSettings) flushComposerDraftBeforeLeaving(state.composer);
+  }
   state.settingsOpen = true;
   state.settingsFocus = focus;
   state.focusEmail = false;
@@ -10140,7 +10260,7 @@ function showLinkModal(selectedText = "") {
     $(".modal-backdrop", root).addEventListener("click", () => finish(null));
     $(".modal-cancel", root).addEventListener("click", () => finish(null));
     $(".modal-confirm", root).addEventListener("click", submit);
-    setTimeout(() => urlInput.focus(), 0);
+    setTimeout(() => textInput.focus(), 0);
   });
 }
 
@@ -10287,6 +10407,10 @@ function updateEmojiPickerContent() {
     heading = categoryMeta[1];
   }
   picker.visible = items;
+  const tabs = $(".emoji-picker-tabs", root);
+  if (tabs) tabs.hidden = Boolean(query);
+  const clear = $(".emoji-search-clear", root);
+  if (clear) clear.hidden = !picker.query;
   root.querySelectorAll(".emoji-category-tab").forEach((tab) => {
     const active = !query && tab.dataset.emojiCategory === picker.category;
     tab.classList.toggle("active", active);
@@ -10306,14 +10430,14 @@ function updateEmojiPickerContent() {
     heading
   )} <span>${esc(count)}</span></div>
     <div class="emoji-grid">${items
-      .map(
-        (entry) =>
-          `<button type="button" class="emoji-option" role="option" data-emoji="${esc(
-            entry.char
-          )}" title="${esc(entry.name)}" aria-label="${esc(
-            entry.name
-          )}">${entry.char}</button>`
-      )
+      .map((entry) => {
+        const emoji = emojiCharForEntry(entry);
+        return `<button type="button" class="emoji-option" role="option" data-emoji="${esc(
+          emoji
+        )}" title="${esc(entry.name)}" aria-label="${esc(
+          entry.name
+        )}">${emoji}</button>`;
+      })
       .join("")}</div>`;
   grid.scrollTop = 0;
   positionEmojiPicker();
@@ -10339,6 +10463,17 @@ function emojiPickerRoot() {
   root.addEventListener("click", (event) => {
     const picker = state.emojiPicker;
     if (!picker) return;
+    const clear = event.target.closest(".emoji-search-clear");
+    if (clear) {
+      picker.query = "";
+      const search = $(".emoji-search-input", root);
+      if (search) {
+        search.value = "";
+        search.focus({ preventScroll: true });
+      }
+      updateEmojiPickerContent();
+      return;
+    }
     const category = event.target.closest(".emoji-category-tab");
     if (category) {
       picker.category = category.dataset.emojiCategory;
@@ -10378,7 +10513,7 @@ function emojiPickerRoot() {
       const target = picker.target;
       const range = picker.range;
       closeEmojiPicker();
-      replaceEditorRangeWithText(target, range, first.char);
+      replaceEditorRangeWithText(target, range, emojiCharForEntry(first));
     }
   });
   return root;
@@ -10415,8 +10550,14 @@ function openEmojiPicker(anchor, target) {
   anchor.setAttribute("aria-expanded", "true");
   anchor.setAttribute("aria-controls", "emoji-picker");
   root.innerHTML = `<div class="emoji-picker-search">
-      <span class="emoji-picker-search-icon">${icon("search", 14)}</span>
-      <input class="emoji-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search emoji" aria-label="Search emoji">
+      <div class="emoji-search-field">
+        <span class="emoji-picker-search-icon">${icon("search", 14)}</span>
+        <input class="emoji-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search emoji" aria-label="Search emoji">
+        <button type="button" class="emoji-search-clear" aria-label="Clear emoji search" title="Clear search" hidden>${icon(
+          "x",
+          12
+        )}</button>
+      </div>
     </div>
     <div class="emoji-picker-tabs" role="tablist" aria-label="Emoji categories">${EMOJI_CATEGORIES.map(
       ([id, name, glyph]) =>
@@ -10497,7 +10638,9 @@ function renderEmojiSuggestions() {
       return `<button type="button" class="emoji-suggestion ${
         selected ? "selected" : ""
       }" role="option" aria-selected="${selected}" data-index="${index}">
-        <span class="emoji-suggestion-glyph">${entry.char}</span>
+        <span class="emoji-suggestion-glyph">${emojiCharForEntry(
+          entry
+        )}</span>
         <span class="emoji-suggestion-copy"><span class="emoji-suggestion-code">:${esc(
           code
         )}:</span><span class="emoji-suggestion-name">${esc(
@@ -10567,7 +10710,7 @@ function updateEmojiShortcodeSuggestions(target) {
       tokenRange.setStart(node, offset - (token.length + 2));
       tokenRange.setEnd(node, offset);
       closeEmojiSuggestions();
-      replaceEditorRangeWithText(target, tokenRange, resolved.char);
+      replaceEditorRangeWithText(target, tokenRange, emojiCharForEntry(resolved));
       return;
     }
     closeEmojiSuggestions();
@@ -10619,7 +10762,7 @@ function acceptEmojiSuggestion(index) {
   const target = suggest.target;
   const range = suggest.range.cloneRange();
   closeEmojiSuggestions();
-  replaceEditorRangeWithText(target, range, entry.char);
+  replaceEditorRangeWithText(target, range, emojiCharForEntry(entry));
   return true;
 }
 
@@ -11679,7 +11822,23 @@ function bindEvents() {
   document.addEventListener("dragend", clearLabelDrag);
 
   document.addEventListener("contextmenu", (event) => {
-    const target = event.target;
+    let target = event.target;
+    if (state.menuOpen) {
+      const insidePopover = Boolean(
+        target.closest?.("#menu-root .menu-popover")
+      );
+      const insideMenu = Boolean(target.closest?.("#menu-root"));
+      closeMenu();
+      if (insidePopover) {
+        event.preventDefault();
+        return;
+      }
+      if (insideMenu) {
+        target =
+          document.elementFromPoint(event.clientX, event.clientY) ||
+          document.body;
+      }
+    }
     const viewRow = target.closest?.(".view-row[data-view]");
     if (viewRow) {
       event.preventDefault();
@@ -12001,6 +12160,11 @@ function bindEvents() {
       state.prefs.notifySound = target.value;
       savePrefs();
       updateNotificationSoundUi();
+      return;
+    }
+    if (target.id === "emoji-skin-tone-select") {
+      state.prefs.emojiSkinTone = target.value;
+      savePrefs();
       return;
     }
     if (target.id === "notify-volume") {

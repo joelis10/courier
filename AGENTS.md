@@ -516,10 +516,19 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   the same Text and URL fields and behavior.
 - Emoji data lives in `app/web/js/emoji-data.js`, generated from Unicode CLDR emoji
   annotations and shared shortcode/category data. It covers the full Unicode base emoji
-  set with categories, names, shortcodes, and search keywords/synonyms; artwork comes
-  from the system emoji font. The picker (`#emoji-picker`) opens above its toolbar button
-  with category tabs, search, a scrollable grid, and Escape/outside-click dismissal.
-  Choosing an emoji restores the saved editor range and inserts it with
+  set with nine categories (the standalone skin-tone modifier category is excluded),
+  names, shortcodes, search keywords/synonyms, and per-emoji skin-tone variant arrays;
+  artwork comes from the system emoji font. `EMOJI_SYNONYM_OVERRIDES` in `app.js` adds
+  curated synonyms on top of the generated keywords (for example `confetti` matches both
+  the party popper and the confetti ball). `state.prefs.emojiSkinTone` defaults to
+  `default` and accepts `light`, `medium-light`, `medium`, `medium-dark`, and `dark`.
+  The **Emoji skin tone** selector under **Settings → Appearance** controls it.
+  `emojiCharForEntry` swaps in the selected variant wherever picker options, suggestion
+  rows, and inserted/substituted emoji are rendered or inserted. The picker
+  (`#emoji-picker`) opens above its toolbar button with category tabs, search, a
+  scrollable grid, and Escape/outside-click dismissal. Category tabs hide while the
+  search field has query text, and a clear button empties the search and restores the
+  active category; choosing an emoji restores the saved editor range and inserts it with
   `execCommand("insertText")` (with a Range fallback) so undo works.
 - Typing a colon at a word boundary opens `#emoji-suggestions` near the caret with up to
   eight relevance-ranked emojis (defaults on an empty query, synonym matches for text).
@@ -529,6 +538,24 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   composer and signature editor; close it on outside clicks, resize, composer re-render,
   and signature modal close. Do not add emoji data back to `app.js`; keep the generated
   dataset separate.
+- The composer link modal and signature inline link row focus the **Text** field first so
+  Tab reaches the URL or skips the optional text; selected text prefills Text.
+- Leaving the composer flushes any pending draft: `flushComposerDraftBeforeLeaving` clears the
+  draft debounce timer, captures a draft snapshot before the composer DOM can be cleared or
+  replaced, chains after any in-flight draft save, saves the snapshot with
+  `saveComposerDraft(composer, prebuiltDraft)`, and shows a **Draft saved to Gmail** toast
+  only when a save resolves successfully. It is called from `closeComposer` (not discard
+  paths), when opening Settings from an active composer, and from `openComposer` when
+  replacing an existing composer. `saveComposerDraft` resolves to `true` on success and
+  `false` on failure, stale sequence, or cancellation; send and draft deletion discard
+  paths never show the toast.
+- Custom context menus replace on right-click: when `state.menuOpen` is true, the
+  contextmenu handler records whether the event target was inside `.menu-popover` or
+  `#menu-root` before calling `closeMenu` (the backdrop element detaches when the root is
+  cleared), returns after dismissing popover right-clicks, and otherwise resolves the
+  underlying target with `document.elementFromPoint` so another right-click opens the
+  item under the pointer or dismisses the menu on empty space. Left-click absorption stays
+  on `.menu-backdrop` via `data-action="close-menu"`.
 - Reply/forward with no loaded messages shows a toast instead of failing silently. If a
   same-thread refresh fails after a send, `openThread` restores the previous messages and
   expansion state so Reply remains usable. Send validation errors and API failures also
@@ -831,31 +858,31 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 60 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+The 61 tests cover thread metadata extraction, plain-text fallback, inline/attachment
 parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates,
 account metadata, refresh intervals, user-label merging and label paging, Gmail label
 colour mapping, label API payloads, local icon/colour preservation, manual label order
-persistence and reset, folder paging,
-older-page fetching with Gmail page tokens, notification default actions, archived-mail
-filtering, self-sent filtering, outgoing-name and ID-token fallbacks, AI signature/quote
-cleaning, AI, Google-setup, and forwarded-order preference defaults, AI notification
-gating, contact name resolution, custom view filtering/default clearing, release asset
-version matching and checksum selection, download digest verification, installer command
-construction, refresh error classification, reauthorisation skipping, startup notification
-aggregation, account signature storage, and a full sync plus lazy thread load using a fake
-Gmail client. UI smoke tests
-cover custom account names/colours, the four badge and label positions, wide/full reader
-widths, header clicks, entity decoding, summary scope and scroll containment, labels/Show
-more, label creation/editing with local colour and icon, label drag ordering and reset,
-custom view creation/filtering/
-default view, draft filtering/no empty reply drafts,
-the draft trash confirmation, reply recipient name preservation/contact enrichment, the
-composer attachment shelf and its View/Delete actions, the attachment-mention prompt,
-composer formatting shortcuts, the link text field, emoji picker categories/search and
-colon shortcode suggestions, Settings navigation, the six-step Google setup modal, client
-JSON import and replacement
-confirmation, missing-scope warnings, AI acknowledgement and summary-action gating, context
-menus, the summary popover, the mailto copy menu, and the image viewer.
+persistence and reset, folder paging, older-page fetching with Gmail page tokens,
+notification default actions, archived-mail filtering, self-sent filtering, outgoing-name
+and ID-token fallbacks, AI signature/quote cleaning, AI, Google-setup, forwarded-order,
+and emoji skin-tone preference defaults, AI notification gating, contact name resolution,
+custom view filtering/default clearing, release asset version matching and checksum
+selection, download digest verification, installer command construction, refresh error
+classification, reauthorisation skipping, startup notification aggregation, account
+signature storage, and a full sync plus lazy thread load using a fake Gmail client.
+UI smoke tests cover custom account names/colours, the four badge and label positions,
+wide/full reader widths, header clicks, entity decoding, summary scope and scroll
+containment, labels/Show more, label creation/editing with local colour and icon, label
+drag ordering and reset, custom view creation/filtering/default view, draft filtering/no
+empty reply drafts, the draft trash confirmation, reply recipient name preservation/
+contact enrichment, the composer attachment shelf and its View/Delete actions, the
+attachment-mention prompt, composer formatting shortcuts, the link text field and default
+focus, emoji picker categories/search/clear button and colon shortcode suggestions,
+emoji skin-tone rendering and insertion, confetti synonym results, the draft saved toast
+on navigation, context menu right-click replacement and left-click absorption, Settings
+navigation, the six-step Google setup modal, client JSON import and replacement
+confirmation, missing-scope warnings, AI acknowledgement and summary-action gating,
+context menus, the summary popover, the mailto copy menu, and the image viewer.
 
 Demo workflow:
 

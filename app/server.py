@@ -69,6 +69,7 @@ UI_PREF_DEFAULTS = {
     "forwardedOrder": "latest-first",
     "badgePosition": "before-subject",
     "labelPosition": "after-subject",
+    "emojiSkinTone": "default",
     "sidebarWidth": None,
     "listWidth": None,
     "emailTheme": "fog",
@@ -150,6 +151,15 @@ def _clean_ui_prefs(value: Any) -> dict[str, Any]:
         "after-subject",
     ):
         prefs["labelPosition"] = value["labelPosition"]
+    if value.get("emojiSkinTone") in (
+        "default",
+        "light",
+        "medium-light",
+        "medium",
+        "medium-dark",
+        "dark",
+    ):
+        prefs["emojiSkinTone"] = value["emojiSkinTone"]
     tray_height = value.get("trayHeight")
     if isinstance(tray_height, (int, float)) and 120 <= tray_height <= 1000:
         prefs["trayHeight"] = int(tray_height)

@@ -274,6 +274,9 @@ Notification settings include:
   thread to Gmail's Trash. Marking the open thread unread closes the reader. Summaries open
   in a small panel at the pointer instead of replacing the reader. Drag the summary title
   bar to move it; the first click away closes it without activating anything underneath.
+  With a context menu open, right-click another item to open its menu instead, or
+  right-click empty space to dismiss it. Left-clicking still closes the menu without
+  activating anything underneath.
 - Right-click an account for quick customisation, filtering to that account, **Create
   custom view**, or Reconnect. These menus replace WebKit's page menu; normal text fields
   keep their own edit menu.
@@ -324,10 +327,12 @@ Notification settings include:
   `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` for undo and redo, `Ctrl+B`, `Ctrl+I`,
   `Ctrl+U`, `Ctrl+Shift+8` for a bulleted list, `Ctrl+K` for a link,
   `Ctrl+Shift+E` for the emoji picker, and `Ctrl+Shift+I` for an image. The link
-  dialog accepts optional text and a URL, prefilling selected text. The emoji
-  picker opens above its button with categories, search, and synonyms. Typing a
-  colon opens inline suggestions near the caret, and a complete shortcode such as
-  `:thumbs_up:` is replaced when the closing colon is typed.
+  dialog focuses the optional Text field first, prefilling selected text, and Tab moves
+  to the URL. The emoji picker opens above its button with nine categories, synonym-aware
+  search, and a clear button; the category tabs hide while searching. A default emoji
+  skin tone can be selected under **Settings → Appearance**. Typing a colon opens inline
+  suggestions near the caret, and a complete shortcode such as `:thumbs_up:` is replaced
+  when the closing colon is typed.
 - While a message is sending, a popup at the bottom of the window stays visible with a
   spinner. It changes to **Message sent** when Gmail has accepted the message, or shows
   the error and leaves the composer open if sending fails.
@@ -361,7 +366,9 @@ Notification settings include:
   composer. A reply draft opens minimized above the thread; click its header to continue.
   Simply pressing Reply does not create a draft, and pressing Reply again reuses the open
   composer. The trash button in the composer header deletes the current draft after a
-  confirmation. Sending removes the draft from Gmail.
+  confirmation. Sending removes the draft from Gmail. Leaving the composer, including
+  switching to another message or opening Settings, saves any pending draft to Gmail and
+  confirms it with a **Draft saved to Gmail** toast.
 - The composer image button inserts inline pictures. They are sent as proper `cid:` MIME
   parts, not as raw data URLs in the message body.
 - Right-click an email address link in a message to copy the address, rather than only
