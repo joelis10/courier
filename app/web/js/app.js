@@ -8977,6 +8977,46 @@ function cleanupThreadDragResidue() {
   );
 }
 
+function runThreadCollectAnimation(items, dragState, fallbackCursor) {
+  if (!items.length) return;
+  const started = performance.now();
+  const duration = 240;
+  const step = (now) => {
+    let active = false;
+    for (const item of items) {
+      const { clone, index, startX, startY } = item;
+      if (!clone.isConnected) continue;
+      if (!state.threadDrag || state.threadDrag !== dragState) {
+        clone.remove();
+        continue;
+      }
+      const elapsed = now - started - index * 22;
+      if (elapsed < 0) {
+        active = true;
+        continue;
+      }
+      if (elapsed >= duration) {
+        clone.remove();
+        continue;
+      }
+      active = true;
+      const progress = elapsed / duration;
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const cursor = dragState.cursor || fallbackCursor;
+      const dx = cursor.x - startX;
+      const dy = cursor.y - startY;
+      clone.style.transform = `translate(${dx * eased}px, ${
+        dy * eased
+      }px) scale(${1 - 0.92 * eased})`;
+      clone.style.opacity = String(1 - 0.85 * eased);
+    }
+    if (active) {
+      window.requestAnimationFrame(step);
+    }
+  };
+  window.requestAnimationFrame(step);
+}
+
 function startThreadDragVisual(threadRow, count, event) {
   if (count <= 1) return;
   const ghost = threadDragGhost(count);
@@ -8990,13 +9030,16 @@ function startThreadDragVisual(threadRow, count, event) {
   setTimeout(() => ghost.remove(), 0);
   const dragState = state.threadDrag;
   const sourceRect = threadRow.getBoundingClientRect();
-  const cursorX = event.clientX || sourceRect.left + 24;
-  const cursorY = event.clientY || sourceRect.top + 14;
+  const fallbackCursor = {
+    x: event.clientX || sourceRect.left + sourceRect.width / 2,
+    y: event.clientY || sourceRect.top + sourceRect.height / 2,
+  };
   const keys = dragState ? Array.from(dragState.keys) : [];
   window.setTimeout(() => {
     if (!dragState || state.threadDrag !== dragState) return;
     const rows = threadRowsForKeys(keys);
     if (!rows.length) return;
+    const items = [];
     rows.forEach((row, index) => {
       const rowRect = row.getBoundingClientRect();
       const clone = row.cloneNode(true);
@@ -9013,34 +9056,14 @@ function startThreadDragVisual(threadRow, count, event) {
       clone.style.height = `${rowRect.height}px`;
       document.body.appendChild(clone);
       row.classList.add("drag-source-blank");
-      const dx = cursorX - (rowRect.left + rowRect.width / 2);
-      const dy = cursorY - (rowRect.top + rowRect.height / 2);
-      if (typeof clone.animate === "function") {
-        try {
-          const animation = clone.animate(
-            [
-              { transform: "translate(0, 0) scale(1)", opacity: 1 },
-              {
-                transform: `translate(${dx}px, ${dy}px) scale(0.08)`,
-                opacity: 0.15,
-              },
-            ],
-            {
-              duration: 240,
-              delay: index * 22,
-              easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
-              fill: "forwards",
-            }
-          );
-          animation.addEventListener("finish", () => clone.remove());
-          setTimeout(() => clone.remove(), 340 + index * 22);
-        } catch (error) {
-          clone.remove();
-        }
-      } else {
-        clone.remove();
-      }
+      items.push({
+        clone,
+        index,
+        startX: rowRect.left + rowRect.width / 2,
+        startY: rowRect.top + rowRect.height / 2,
+      });
     });
+    runThreadCollectAnimation(items, dragState, fallbackCursor);
   }, 0);
 }
 

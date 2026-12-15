@@ -609,8 +609,10 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   cancel the drag; each selected row is cloned as a `.thread-drag-card`, its original row
   becomes blank via `.drag-source-blank` (children hidden, selected highlight/background/
   box-shadow cleared by the later `.thread-row.selected.drag-source-blank` rule, space
-  preserved), and the clones animate shrinking into the cursor point before removal.
-  `renderList` adds `.selection-group-end` to the last row of each contiguous multi-selected
+  preserved). `runThreadCollectAnimation` drives the clones with a
+  `requestAnimationFrame` loop reading the live `state.threadDrag.cursor`, so the
+  collection target follows the pointer until each clone finishes shrinking away instead
+  of aiming at the dragstart point. `renderList` adds `.selection-group-end` to the last row of each contiguous multi-selected
   group for a slight inset bottom shadow. Thread rows use `user-select: none` to prevent
   drag attempts turning into text selection. `dragstart` sets `dataTransfer`
   (`effectAllowed = "copyMove"`, data) before visual work and catches visual errors. The
