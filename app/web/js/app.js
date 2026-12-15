@@ -8939,55 +8939,6 @@ function threadDragGhost(count) {
 
 function startThreadDragVisual(threadRow, count, event) {
   if (count <= 1) return;
-  const selectedRows = $$(".thread-row").filter((row) =>
-    state.threadSelection.has(
-      threadKey(row.dataset.account, row.dataset.thread)
-    )
-  );
-  const rows = selectedRows.length ? selectedRows : [threadRow];
-  const sourceRect = threadRow.getBoundingClientRect();
-  const cursorX = event.clientX || sourceRect.left + 24;
-  const cursorY = event.clientY || sourceRect.top + 14;
-  rows.forEach((row, index) => {
-    const rowRect = row.getBoundingClientRect();
-    const clone = row.cloneNode(true);
-    clone.classList.remove(
-      "selected",
-      "dragging-email",
-      "drag-source-blank"
-    );
-    clone.classList.add("thread-drag-card");
-    clone.setAttribute("aria-hidden", "true");
-    clone.style.left = `${rowRect.left}px`;
-    clone.style.top = `${rowRect.top}px`;
-    clone.style.width = `${rowRect.width}px`;
-    clone.style.height = `${rowRect.height}px`;
-    document.body.appendChild(clone);
-    row.classList.add("drag-source-blank");
-    const dx = cursorX - (rowRect.left + rowRect.width / 2);
-    const dy = cursorY - (rowRect.top + rowRect.height / 2);
-    if (typeof clone.animate === "function") {
-      const animation = clone.animate(
-        [
-          { transform: "translate(0, 0) scale(1)", opacity: 1 },
-          {
-            transform: `translate(${dx}px, ${dy}px) scale(0.08)`,
-            opacity: 0.15,
-          },
-        ],
-        {
-          duration: 240,
-          delay: index * 22,
-          easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
-          fill: "forwards",
-        }
-      );
-      animation.addEventListener("finish", () => clone.remove());
-      setTimeout(() => clone.remove(), 340 + index * 22);
-    } else {
-      clone.remove();
-    }
-  });
   const ghost = threadDragGhost(count);
   ghost.style.left = "-1000px";
   ghost.style.top = "-1000px";
@@ -8997,6 +8948,64 @@ function startThreadDragVisual(threadRow, count, event) {
     event.dataTransfer.setDragImage(ghost, 16, 16);
   }
   setTimeout(() => ghost.remove(), 0);
+  const dragState = state.threadDrag;
+  const sourceRect = threadRow.getBoundingClientRect();
+  const cursorX = event.clientX || sourceRect.left + 24;
+  const cursorY = event.clientY || sourceRect.top + 14;
+  const keys = dragState ? Array.from(dragState.keys) : [];
+  window.setTimeout(() => {
+    if (!dragState || state.threadDrag !== dragState) return;
+    const byKey = new Map(
+      $$(".thread-row").map((row) => [
+        threadKey(row.dataset.account, row.dataset.thread),
+        row,
+      ])
+    );
+    const rows = keys
+      .map((key) => byKey.get(key))
+      .filter(Boolean);
+    if (!rows.length) return;
+    rows.forEach((row, index) => {
+      const rowRect = row.getBoundingClientRect();
+      const clone = row.cloneNode(true);
+      clone.classList.remove(
+        "selected",
+        "dragging-email",
+        "drag-source-blank"
+      );
+      clone.classList.add("thread-drag-card");
+      clone.setAttribute("aria-hidden", "true");
+      clone.style.left = `${rowRect.left}px`;
+      clone.style.top = `${rowRect.top}px`;
+      clone.style.width = `${rowRect.width}px`;
+      clone.style.height = `${rowRect.height}px`;
+      document.body.appendChild(clone);
+      row.classList.add("drag-source-blank");
+      const dx = cursorX - (rowRect.left + rowRect.width / 2);
+      const dy = cursorY - (rowRect.top + rowRect.height / 2);
+      if (typeof clone.animate === "function") {
+        const animation = clone.animate(
+          [
+            { transform: "translate(0, 0) scale(1)", opacity: 1 },
+            {
+              transform: `translate(${dx}px, ${dy}px) scale(0.08)`,
+              opacity: 0.15,
+            },
+          ],
+          {
+            duration: 240,
+            delay: index * 22,
+            easing: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+            fill: "forwards",
+          }
+        );
+        animation.addEventListener("finish", () => clone.remove());
+        setTimeout(() => clone.remove(), 340 + index * 22);
+      } else {
+        clone.remove();
+      }
+    });
+  }, 0);
 }
 
 async function dropThreadOnTarget(event) {
@@ -12476,14 +12485,18 @@ function bindEvents() {
           ? Array.from(state.threadSelection)
           : [key];
       state.threadDrag = { keys };
-      if (keys.length > 1) {
-        startThreadDragVisual(threadRow, keys.length, event);
-      } else {
-        threadRow.classList.add("dragging-email");
-      }
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "copyMove";
         event.dataTransfer.setData("text/plain", `courier-thread:${key}`);
+      }
+      if (keys.length > 1) {
+        try {
+          startThreadDragVisual(threadRow, keys.length, event);
+        } catch (error) {
+          /* The drag itself still works without the visual effect. */
+        }
+      } else {
+        threadRow.classList.add("dragging-email");
       }
       return;
     }

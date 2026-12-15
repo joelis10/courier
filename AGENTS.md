@@ -604,15 +604,17 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - Drag-and-drop modifications: thread rows are `draggable="true"` and `dragstart` handles
   `.thread-row` before the sidebar's `.account-label-row` reorder drag, storing
   `state.threadDrag` keys (the whole multi-selection when dragging a selected row).
-  Dragging multiple selected rows calls `startThreadDragVisual`, which clones each
-  selected row as a `.thread-drag-card`, leaves its original row blank via
-  `.drag-source-blank` (visibility hidden, preserving space), and animates the clones
-  shrinking into the cursor point before removing them. The drag image is an offscreen
-  `.thread-drag-ghost` pill reading `N emails` with left padding and a ring drawn around
-  the `(16, 16)` hotspot so the cursor sits inside the bubble while the text remains to
-  its right. There is no lingering on-page bubble at the drag origin. `dragstart` sets
-  `effectAllowed = "copyMove"` so both copy (labels) and move (folders) drops are accepted.
-  `dragover`/`drop` accept sidebar labels and `.folder-row[data-folder]` rows mapped in
+  Dragging multiple selected rows calls `startThreadDragVisual`, which sets the drag image
+  synchronously and then defers cloning/blanking with `setTimeout(0)` so DOM changes do not
+  cancel the drag; each selected row is cloned as a `.thread-drag-card`, its original row
+  becomes blank via `.drag-source-blank` (children hidden, background/box-shadow cleared,
+  space preserved), and the clones animate shrinking into the cursor point before removal.
+  Thread rows use `user-select: none` to prevent drag attempts turning into text selection.
+  `dragstart` sets `dataTransfer` (`effectAllowed = "copyMove"`, data) before visual work
+  and catches visual errors. The drag image is an offscreen `.thread-drag-ghost` pill
+  reading `N emails` with left padding and a ring drawn around the `(16, 16)` hotspot so
+  the cursor sits inside the bubble while the text remains to its right. There is no
+  lingering on-page bubble at the drag origin. `dragover`/`drop` accept sidebar labels and `.folder-row[data-folder]` rows mapped in
   `THREAD_DROP_FOLDER_ACTIONS` (`inbox`/`starred`/`archive`/`spam`/`trash` ->
   `inbox`/`star`/`archive`/`spam`/`trash`); only valid targets highlight with
   `.drag-label-target` or `.drag-folder-target`. `dragleave` is ignored for thread drags

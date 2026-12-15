@@ -1344,6 +1344,8 @@ a {
   background: transparent;
   cursor: default;
   min-height: 76px;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background-color 80ms linear;
 }
 
@@ -1368,6 +1370,18 @@ a {
 }
 
 .thread-row.drag-source-blank {
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  border-bottom-color: transparent;
+}
+
+.thread-row.drag-source-blank::before,
+.thread-row.drag-source-blank::after {
+  display: none;
+}
+
+.thread-row.drag-source-blank > * {
   visibility: hidden;
 }
 
