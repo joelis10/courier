@@ -7393,14 +7393,16 @@ function snippetCardHtml(thread, snippet) {
     .map((activity, index) => ({ activity, index }))
     .sort(
       (first, second) =>
-        (Number(second.activity.date) || 0) -
-          (Number(first.activity.date) || 0) ||
-        second.index - first.index
+        (Number(first.activity.date) || 0) -
+          (Number(second.activity.date) || 0) ||
+        first.index - second.index
     )
     .map((entry) => entry.activity);
   const limit = 4;
-  const visible = expanded ? ordered : ordered.slice(0, limit);
-  const remaining = ordered.length - limit;
+  const visible = expanded
+    ? ordered
+    : ordered.slice(Math.max(0, ordered.length - limit));
+  const earlierCount = Math.max(0, ordered.length - limit);
   const url = String(snippet.url || "");
   const validUrl = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:pull|issues)\/\d+$/.test(
     url
@@ -7431,12 +7433,18 @@ function snippetCardHtml(thread, snippet) {
         )}" aria-expanded="${expanded}">${
           expanded
             ? "Show less"
-            : `Show ${remaining} more update${remaining === 1 ? "" : "s"}`
+            : `Show ${earlierCount} earlier update${
+                earlierCount === 1 ? "" : "s"
+              }`
         }</button></div>`
       : "";
-  return `<section class="snippet-card" data-snippet-id="${esc(
-    snippet.id
-  )}" aria-label="${esc(snippet.provider || "GitHub")} snippet">
+  const tone = String(snippet.tone || "open").replace(/[^a-z-]/g, "");
+  const status = snippet.status || "Open";
+  return `<section class="snippet-card tone-${esc(
+    tone
+  )}" data-snippet-id="${esc(snippet.id)}" aria-label="${esc(
+    snippet.provider || "GitHub"
+  )} ${esc(kindLabel)} snippet: ${esc(status)}">
     <div class="snippet-head">
       <span class="snippet-icon" aria-hidden="true">${icon(
         "gitPullRequest",
@@ -7447,9 +7455,6 @@ function snippetCardHtml(thread, snippet) {
           <span class="snippet-repo">${displayText(snippet.repo || "")}</span>
           <span class="snippet-dot" aria-hidden="true"></span>
           <span>${esc(kindLabel)}</span>
-          <span class="snippet-status tone-${esc(
-            snippet.tone || "open"
-          )}">${esc(snippet.status || "Open")}</span>
         </div>
         ${titleHtml}
       </div>

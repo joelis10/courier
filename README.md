@@ -317,10 +317,12 @@ Notification settings include:
 - **Snippets** in Settings → Reading adds a summary card above supported emails, below the
   subject. **Modify snippets** opens a modal with an **All snippets** switch and individual
   provider switches. GitHub snippets summarise pull request and issue notifications from
-  GitHub: title, repository, PR or issue number, status, a link to GitHub, and a newest-first
-  activity list with review requests, comments, commits, deployments, approvals, and merges.
-  Long activity lists collapse behind **Show more updates**. Release notices and other
-  GitHub mail without a recognised PR or issue activity are left alone.
+  GitHub: title, repository, PR or issue number, a link to GitHub, and an activity list
+  with review requests, comments, commits, deployments, approvals, and merges. The whole
+  card is coloured by its status (merged, approved, open, review, changes requested, or
+  closed). Long activity lists start with the latest four updates and expand behind
+  **Show earlier updates**. Release notices and other GitHub mail without a recognised PR
+  or issue activity are left alone.
 - **Account badge** and **Label** placement can each be set before or after the sender or
   subject. When they share a position, the account badge appears first.
 - Opening a thread keeps its subject, account badge, and message count visible while a

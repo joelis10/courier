@@ -267,12 +267,15 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   deployment rows with project/status. Do not show snippets for every GitHub email: release
   notices and unrecognised formats return no snippet. Status is derived from the activity
   sequence (Merged/Closed/Approved/Changes requested/Review requested/Open) and returned
-  with `title`, `repo`, `number`, `url`, `kind`, `activities`. The card shows the repo,
-  PR/issue number, status pill, linked title and **Open** link (both `_blank` external
-  links), newest-first activities, commits, deployment status, comment excerpts, and the
-  first four activities with **Show N more updates** / **Show less** controlled by
-  `state.snippetExpanded` keyed by thread and snippet id. Escape closes the modal without
-  closing Settings.
+  with `title`, `repo`, `number`, `url`, `kind`, `activities`. The whole card is tinted
+  and bordered by its status tone (merged purple, approved green, open accent, review or
+  changes amber, closed grey) instead of showing a status badge; the status remains in the
+  card's `aria-label`. The card also shows the repo, PR/issue number, linked title and
+  **Open** link (both `_blank` external links), chronological activities (oldest first,
+  ties kept in message order), commits, deployment status, and comment excerpts. Long
+  lists initially show the latest four activities in chronological order with **Show N
+  earlier updates** / **Show less** controlled by `state.snippetExpanded` keyed by thread
+  and snippet id. Escape closes the modal without closing Settings.
 - Message width is controlled by `prefs.contentWidth`: standard 880px, wide 1120px
   (default), full. The server writes it to `<html data-content-width>` before paint.
 - Reply composer is never an overlay. Tray mode splits the reader vertically; panel
