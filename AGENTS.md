@@ -349,10 +349,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   Accounts, Notifications, Appearance, Reading, Mail, Window, AI summaries, About &
   Updates (the `updates` section keeps its id for `openSettings("updates")` and
   notification links but is labelled **About & Updates**). The About & Updates section
-  keeps update controls first, then the update note, then a borderless two-column
-  `.settings-about` `<dl>` grid with Courier info, GTK/WebKitGTK, the GitHub link, and the
-  current version (moved out of the update note). Nav rows come from `SETTINGS_SECTIONS`
-  in the same order with
+  keeps update controls first, then the update note, then an app-icon + **Courier**
+  subtitle (`settings-about-head`, `brandMark(24)`) separated from Updates by a hairline
+  top border, with the description copy below it aligned to the left padding (no extra
+  indent), followed by a borderless two-column `.settings-about` `<dl>`
+  grid with GTK/WebKitGTK, the GitHub link, and the current version (moved out of the
+  update note). Nav rows come from `SETTINGS_SECTIONS` in the same order with
   `data-action="settings-section"`; clicking a row calls `scrollSettingsSection`, scrolls
   the page to the section (14px top offset, Accounts to 0), and marks the row active with
   `aria-current="true"`. A passive scroll listener on `#settings-page` calls

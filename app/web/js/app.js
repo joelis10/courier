@@ -8019,9 +8019,12 @@ function renderSettings() {
         <div class="settings-actions" id="update-action-row" hidden></div>
         <p class="settings-note" id="update-mode-note" hidden></p>
         <p class="settings-note">Updates are checked against github.com/joelis10/courier. Installed packages can download and install a new release here; source checkouts are never changed.</p>
+        <div class="settings-about-head">
+          <span class="settings-about-icon" aria-hidden="true">${brandMark(24)}</span>
+          <span class="settings-about-title">Courier</span>
+        </div>
+        <p class="settings-about-copy">A local Gmail client for Linux. Mail, accounts, and settings stay on this machine.</p>
         <dl class="settings-about">
-          <dt>Courier</dt>
-          <dd>A local Gmail client for Linux. Mail, accounts, and settings stay on this machine.</dd>
           <dt>Powered by</dt>
           <dd>GTK and WebKitGTK.</dd>
           <dt>GitHub</dt>

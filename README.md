@@ -45,8 +45,8 @@ Chromium, no Electron, no Node runtime, and no calendar.
   screen views, and keyboard shortcuts.
 - Gives Settings its own sidebar of sections, so Accounts, Notifications, Appearance,
   Reading, Mail, Window, AI summaries, and About & Updates are one click away while the
-  page scrolls independently. About & Updates lists the current Courier version, its GTK
-  and WebKitGTK foundation, and a link to GitHub.
+  page scrolls independently. About & Updates shows the Courier icon and description,
+  its GTK and WebKitGTK foundation, a link to GitHub, and the current Courier version.
 - Talks directly to any OpenAI-compatible endpoint for on-demand summaries. AI is off by
   default, requires an explicit acknowledgement, and no summary runs without a click.
 
