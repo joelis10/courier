@@ -8023,7 +8023,7 @@ function renderSettings() {
           <span class="settings-about-icon" aria-hidden="true">${brandMark(24)}</span>
           <span class="settings-about-title">Courier</span>
         </div>
-        <p class="settings-about-copy">A local Gmail client for Linux. Mail, accounts, and settings stay on this machine.</p>
+        <p class="settings-about-copy">A local Gmail client for Linux that stores accounts, cached mail, and settings in SQLite.</p>
         <dl class="settings-about">
           <dt>Powered by</dt>
           <dd>GTK and WebKitGTK.</dd>
