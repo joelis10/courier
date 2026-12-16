@@ -342,10 +342,17 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - Settings is a page in `.main`, not an overlay. It hides the list and reader, marks the
   Settings sidebar row active, and dismisses when Inbox, All Accounts, a folder, a label,
   search, or Compose is used. The header is full width and has no back button. Settings is
-  two-tiered like the mail views: the full-width `.settings-head` sits above
-  `.settings-body`, which holds a `.settings-nav` column (same list background, border,
-  row hover/active treatment, width `--settings-nav-width`) beside the scrolling
-  `#settings-page`. Nav rows come from `SETTINGS_SECTIONS` with
+  two-tiered like the mail views: the full-width `.settings-head` (title left-aligned with
+  the Settings nav column, 22px inset) sits above `.settings-body`, which holds a
+  `.settings-nav` column (same list background, border, row hover/active treatment, width
+  `--settings-nav-width`) beside the scrolling `#settings-page`. Section order is
+  Accounts, Notifications, Appearance, Reading, Mail, Window, AI summaries, About &
+  Updates (the `updates` section keeps its id for `openSettings("updates")` and
+  notification links but is labelled **About & Updates**). The About & Updates section
+  keeps update controls first, then the update note, then a borderless two-column
+  `.settings-about` `<dl>` grid with Courier info, GTK/WebKitGTK, the GitHub link, and the
+  current version (moved out of the update note). Nav rows come from `SETTINGS_SECTIONS`
+  in the same order with
   `data-action="settings-section"`; clicking a row calls `scrollSettingsSection`, scrolls
   the page to the section (14px top offset, Accounts to 0), and marks the row active with
   `aria-current="true"`. A passive scroll listener on `#settings-page` calls

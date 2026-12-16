@@ -127,13 +127,13 @@ const SNIPPETS = [
 ];
 const SETTINGS_SECTIONS = [
   { id: "accounts", label: "Accounts", icon: "users" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "reading", label: "Reading", icon: "eye" },
-  { id: "window", label: "Window", icon: "columns" },
-  { id: "updates", label: "Updates", icon: "refresh" },
-  { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "mail", label: "Mail", icon: "mail" },
+  { id: "window", label: "Window", icon: "columns" },
   { id: "ai", label: "AI summaries", icon: "summary" },
+  { id: "updates", label: "About & Updates", icon: "refresh" },
 ];
 
 const DEFAULT_PREFS = {
@@ -7669,6 +7669,84 @@ function renderSettings() {
       </div>
     </section>
 
+    <section class="settings-section" data-section="notifications">
+      <h2>Notifications</h2>
+      <div class="settings-group">
+        <div class="pref-row">
+          <div class="pref-row-label">Show notifications</div>
+          <label class="switch"><input type="checkbox" data-pref="notifyEnabled" aria-label="Show notifications" ${
+            state.prefs.notifyEnabled ? "checked" : ""
+          }><span class="switch-track"><span class="switch-knob"></span></span></label>
+        </div>
+        <div class="pref-row">
+          <div class="pref-row-label">Archived mail</div>
+          <label class="switch"><input type="checkbox" data-pref="notifyArchived" aria-label="Notify for archived mail" ${
+            state.prefs.notifyArchived ? "checked" : ""
+          }><span class="switch-track"><span class="switch-knob"></span></span></label>
+        </div>
+        <p class="settings-note">Mail without the Inbox label stays quiet unless archived notifications are on.</p>
+        <div class="pref-row notify-sound-row">
+          <div class="pref-row-label">Sound</div>
+          <div class="notify-sound-field">
+            <select id="notify-sound-select" class="settings-select" aria-label="Notification sound">
+              ${[
+                ["soft-knock", "Soft knock"],
+                ["bell", "Gentle bell"],
+                ["message", "Message"],
+                ["complete", "Complete"],
+                ["attention", "Attention"],
+                ["system", "System notification sound"],
+                ["none", "None"],
+                ["custom", "Custom sound"],
+              ]
+                .map(
+                  ([value, label]) =>
+                    `<option value="${value}" ${
+                      state.prefs.notifySound === value ? "selected" : ""
+                    }>${label}</option>`
+                )
+                .join("")}
+            </select>
+            <button id="notify-upload-btn" class="btn" data-action="notify-upload" hidden>Choose file</button>
+            <input id="notification-sound-file" type="file" accept="audio/*" hidden>
+            <span id="notify-sound-name" class="settings-status"></span>
+          </div>
+        </div>
+        <div class="pref-row" id="notify-volume-row">
+          <div class="pref-row-label">Volume</div>
+          <div class="notify-volume">
+            <input id="notify-volume" type="range" min="0" max="100" step="5" value="${Number(
+              state.prefs.notifyVolume
+            ) || 0}" aria-label="Notification volume">
+            <span id="notify-volume-label">${Number(
+              state.prefs.notifyVolume
+            ) || 0}%</span>
+          </div>
+        </div>
+        <div class="settings-cluster">
+          <div class="pref-row">
+            <div class="pref-row-label">Show account</div>
+            <label class="switch"><input type="checkbox" data-pref="notifyShowAccount" aria-label="Show account in notifications" ${
+              state.prefs.notifyShowAccount ? "checked" : ""
+            }><span class="switch-track"><span class="switch-knob"></span></span></label>
+          </div>
+          <div class="pref-row" id="notify-badge-row" ${state.prefs.notifyShowAccount ? "" : "hidden"}>
+            <div class="pref-row-label">Account badge</div>
+            ${choiceGroup("notify-badge-position", "position", state.prefs.notifyBadgePosition || "before-subject", [
+              { value: "before-sender", label: "Before sender" },
+              { value: "after-sender", label: "After sender" },
+              { value: "before-subject", label: "Before subject" },
+              { value: "after-subject", label: "After subject" },
+            ])}
+          </div>
+        </div>
+        <div class="pref-row">
+          <div class="pref-row-label">Test notification</div>
+          <button class="btn" data-action="notify-test">Send test</button>
+        </div>
+      </div>
+    </section>
+
     <section class="settings-section" data-section="appearance">
       <h2>Appearance</h2>
       <div class="settings-group">
@@ -7776,6 +7854,20 @@ function renderSettings() {
       </div>
     </section>
 
+    <section class="settings-section" data-section="mail">
+      <h2>Mail</h2>
+      <div class="settings-group">
+        <div class="pref-row">
+          <div class="pref-row-label">Check for mail</div>
+          ${choiceGroup("refresh-mode", "mode", settings.refresh_mode || "fast", [
+            { value: "fast", label: "10 seconds" },
+            { value: "balanced", label: "1 minute" },
+            { value: "manual", label: "Manual" },
+          ])}
+        </div>
+      </div>
+    </section>
+
     <section class="settings-section" data-section="window">
       <h2>Window</h2>
       <div class="settings-group">
@@ -7802,147 +7894,6 @@ function renderSettings() {
           ])}
         </div>
         <p class="settings-note">Keeping Courier in the tray lets background mail checks continue after the window is closed.</p>
-      </div>
-    </section>
-
-    <section class="settings-section" data-section="updates">
-      <h2>Updates</h2>
-      <div class="settings-group">
-        <div class="pref-row">
-          <div class="pref-row-label">Check automatically</div>
-          <label class="switch"><input type="checkbox" data-pref="updateAuto" aria-label="Check for updates automatically" ${
-            state.prefs.updateAuto ? "checked" : ""
-          }><span class="switch-track"><span class="switch-knob"></span></span></label>
-        </div>
-        <p class="settings-note">${
-          state.prefs.updateAuto
-            ? `Courier checks GitHub for new releases every ${
-                Number(state.prefs.updateInterval) === 1
-                  ? "hour"
-                  : `${Number(state.prefs.updateInterval) || 5} hours`
-              }.`
-            : "Courier will check GitHub for new releases periodically if this is on. Automatic checks are off by default."
-        }</p>
-        ${
-          state.prefs.updateAuto
-            ? `<div class="pref-row" id="update-interval-row">
-                <div class="pref-row-label">Check every</div>
-                ${choiceGroup(
-                  "update-interval",
-                  "hours",
-                  String(state.prefs.updateInterval || 5),
-                  [
-                    { value: "1", label: "1 hour" },
-                    { value: "5", label: "5 hours" },
-                    { value: "8", label: "8 hours" },
-                  ]
-                )}
-              </div>`
-            : ""
-        }
-        <div class="settings-actions">
-          <button class="btn" id="update-check-btn" data-action="update-check" ${
-            state.updateChecking ? "disabled" : ""
-          }>${state.updateChecking ? "Checking…" : "Check GitHub for updates"}</button>
-          ${updateStatusHtml()}
-        </div>
-        <div class="settings-actions" id="update-action-row" hidden></div>
-        <p class="settings-note" id="update-mode-note" hidden></p>
-        <p class="settings-note">${
-          state.version ? `Courier ${esc(state.version)}. ` : ""
-        }Updates are checked against github.com/joelis10/courier. Installed packages can download and install a new release here; source checkouts are never changed.</p>
-      </div>
-    </section>
-
-    <section class="settings-section" data-section="notifications">
-      <h2>Notifications</h2>
-      <div class="settings-group">
-        <div class="pref-row">
-          <div class="pref-row-label">Show notifications</div>
-          <label class="switch"><input type="checkbox" data-pref="notifyEnabled" aria-label="Show notifications" ${
-            state.prefs.notifyEnabled ? "checked" : ""
-          }><span class="switch-track"><span class="switch-knob"></span></span></label>
-        </div>
-        <div class="pref-row">
-          <div class="pref-row-label">Archived mail</div>
-          <label class="switch"><input type="checkbox" data-pref="notifyArchived" aria-label="Notify for archived mail" ${
-            state.prefs.notifyArchived ? "checked" : ""
-          }><span class="switch-track"><span class="switch-knob"></span></span></label>
-        </div>
-        <p class="settings-note">Mail without the Inbox label stays quiet unless archived notifications are on.</p>
-        <div class="pref-row notify-sound-row">
-          <div class="pref-row-label">Sound</div>
-          <div class="notify-sound-field">
-            <select id="notify-sound-select" class="settings-select" aria-label="Notification sound">
-              ${[
-                ["soft-knock", "Soft knock"],
-                ["bell", "Gentle bell"],
-                ["message", "Message"],
-                ["complete", "Complete"],
-                ["attention", "Attention"],
-                ["system", "System notification sound"],
-                ["none", "None"],
-                ["custom", "Custom sound"],
-              ]
-                .map(
-                  ([value, label]) =>
-                    `<option value="${value}" ${
-                      state.prefs.notifySound === value ? "selected" : ""
-                    }>${label}</option>`
-                )
-                .join("")}
-            </select>
-            <button id="notify-upload-btn" class="btn" data-action="notify-upload" hidden>Choose file</button>
-            <input id="notification-sound-file" type="file" accept="audio/*" hidden>
-            <span id="notify-sound-name" class="settings-status"></span>
-          </div>
-        </div>
-        <div class="pref-row" id="notify-volume-row">
-          <div class="pref-row-label">Volume</div>
-          <div class="notify-volume">
-            <input id="notify-volume" type="range" min="0" max="100" step="5" value="${Number(
-              state.prefs.notifyVolume
-            ) || 0}" aria-label="Notification volume">
-            <span id="notify-volume-label">${Number(
-              state.prefs.notifyVolume
-            ) || 0}%</span>
-          </div>
-        </div>
-        <div class="settings-cluster">
-          <div class="pref-row">
-            <div class="pref-row-label">Show account</div>
-            <label class="switch"><input type="checkbox" data-pref="notifyShowAccount" aria-label="Show account in notifications" ${
-              state.prefs.notifyShowAccount ? "checked" : ""
-            }><span class="switch-track"><span class="switch-knob"></span></span></label>
-          </div>
-          <div class="pref-row" id="notify-badge-row" ${state.prefs.notifyShowAccount ? "" : "hidden"}>
-            <div class="pref-row-label">Account badge</div>
-            ${choiceGroup("notify-badge-position", "position", state.prefs.notifyBadgePosition || "before-subject", [
-              { value: "before-sender", label: "Before sender" },
-              { value: "after-sender", label: "After sender" },
-              { value: "before-subject", label: "Before subject" },
-              { value: "after-subject", label: "After subject" },
-            ])}
-          </div>
-        </div>
-        <div class="pref-row">
-          <div class="pref-row-label">Test notification</div>
-          <button class="btn" data-action="notify-test">Send test</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="settings-section" data-section="mail">
-      <h2>Mail</h2>
-      <div class="settings-group">
-        <div class="pref-row">
-          <div class="pref-row-label">Check for mail</div>
-          ${choiceGroup("refresh-mode", "mode", settings.refresh_mode || "fast", [
-            { value: "fast", label: "10 seconds" },
-            { value: "balanced", label: "1 minute" },
-            { value: "manual", label: "Manual" },
-          ])}
-        </div>
       </div>
     </section>
 
@@ -8021,6 +7972,63 @@ function renderSettings() {
         `
             : ""
         }
+      </div>
+    </section>
+
+    <section class="settings-section" data-section="updates">
+      <h2>About &amp; Updates</h2>
+      <div class="settings-group">
+        <div class="pref-row">
+          <div class="pref-row-label">Check automatically</div>
+          <label class="switch"><input type="checkbox" data-pref="updateAuto" aria-label="Check for updates automatically" ${
+            state.prefs.updateAuto ? "checked" : ""
+          }><span class="switch-track"><span class="switch-knob"></span></span></label>
+        </div>
+        <p class="settings-note">${
+          state.prefs.updateAuto
+            ? `Courier checks GitHub for new releases every ${
+                Number(state.prefs.updateInterval) === 1
+                  ? "hour"
+                  : `${Number(state.prefs.updateInterval) || 5} hours`
+              }.`
+            : "Courier will check GitHub for new releases periodically if this is on. Automatic checks are off by default."
+        }</p>
+        ${
+          state.prefs.updateAuto
+            ? `<div class="pref-row" id="update-interval-row">
+                <div class="pref-row-label">Check every</div>
+                ${choiceGroup(
+                  "update-interval",
+                  "hours",
+                  String(state.prefs.updateInterval || 5),
+                  [
+                    { value: "1", label: "1 hour" },
+                    { value: "5", label: "5 hours" },
+                    { value: "8", label: "8 hours" },
+                  ]
+                )}
+              </div>`
+            : ""
+        }
+        <div class="settings-actions">
+          <button class="btn" id="update-check-btn" data-action="update-check" ${
+            state.updateChecking ? "disabled" : ""
+          }>${state.updateChecking ? "Checking…" : "Check GitHub for updates"}</button>
+          ${updateStatusHtml()}
+        </div>
+        <div class="settings-actions" id="update-action-row" hidden></div>
+        <p class="settings-note" id="update-mode-note" hidden></p>
+        <p class="settings-note">Updates are checked against github.com/joelis10/courier. Installed packages can download and install a new release here; source checkouts are never changed.</p>
+        <dl class="settings-about">
+          <dt>Courier</dt>
+          <dd>A local Gmail client for Linux. Mail, accounts, and settings stay on this machine.</dd>
+          <dt>Powered by</dt>
+          <dd>GTK and WebKitGTK.</dd>
+          <dt>GitHub</dt>
+          <dd><a href="https://github.com/joelis10/courier" target="_blank" rel="noreferrer">github.com/joelis10/courier</a></dd>
+          <dt>Version</dt>
+          <dd>${esc(state.version || "Unknown")}</dd>
+        </dl>
       </div>
     </section>
       </div>
