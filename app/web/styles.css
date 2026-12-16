@@ -3006,9 +3006,13 @@ a.snippet-title:hover {
 }
 
 .settings-pane {
+  --settings-nav-width: clamp(190px, 22vw, 236px);
   flex: 1;
   min-width: 0;
-  overflow: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--reader-bg);
 }
 
@@ -4291,10 +4295,9 @@ body.composer-image-resizing {
 }
 
 .settings-head {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+  flex: none;
   width: 100%;
+  padding-left: var(--settings-nav-width);
   border-bottom: 1px solid var(--border);
   background-color: var(--reader-bg);
   background-image: linear-gradient(to bottom, var(--chrome-hi), transparent 80%);
@@ -4314,9 +4317,87 @@ body.composer-image-resizing {
   letter-spacing: -0.01em;
 }
 
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.settings-nav {
+  width: var(--settings-nav-width);
+  flex: 0 0 var(--settings-nav-width);
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px 9px 24px;
+  border-right: 1px solid var(--border);
+  background: var(--list-bg);
+  box-shadow: inset -1px 0 0 var(--highlight), 1px 0 4px rgba(0, 0, 0, 0.035);
+}
+
+.settings-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-nav-row {
+  width: 100%;
+  height: 33px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: left;
+}
+
+.settings-nav-row .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.settings-nav-row:hover {
+  background: var(--sidebar-active);
+  border-color: var(--hairline);
+}
+
+.settings-nav-row.active {
+  background: rgba(var(--accent-rgb), 0.14);
+  background-image: linear-gradient(to bottom, var(--highlight), transparent 70%);
+  border-color: rgba(var(--accent-rgb), 0.24);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 var(--highlight);
+  font-weight: 600;
+}
+
+.settings-nav-row.active .icon {
+  color: var(--accent-ink);
+}
+
+.settings-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--reader-bg);
+}
+
 .settings-section {
   margin-top: 28px;
-  scroll-margin-top: 72px;
+  scroll-margin-top: 14px;
 }
 
 .side-row.active {

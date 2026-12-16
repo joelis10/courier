@@ -43,6 +43,9 @@ Chromium, no Electron, no Node runtime, and no calendar.
   out of the body and into the attachment list, or delete it.
 - Has five client themes, five email content themes, resizable panes, split/reading/full
   screen views, and keyboard shortcuts.
+- Gives Settings its own sidebar of sections, so Accounts, Appearance, Reading, Window,
+  Updates, Notifications, Mail, and AI summaries are one click away while the page scrolls
+  independently.
 - Talks directly to any OpenAI-compatible endpoint for on-demand summaries. AI is off by
   default, requires an explicit acknowledgement, and no summary runs without a click.
 

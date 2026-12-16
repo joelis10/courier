@@ -341,7 +341,18 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   not in Notifications.
 - Settings is a page in `.main`, not an overlay. It hides the list and reader, marks the
   Settings sidebar row active, and dismisses when Inbox, All Accounts, a folder, a label,
-  search, or Compose is used. The header is full width and has no back button. The Updates
+  search, or Compose is used. The header is full width and has no back button. Settings is
+  two-tiered like the mail views: the full-width `.settings-head` sits above
+  `.settings-body`, which holds a `.settings-nav` column (same list background, border,
+  row hover/active treatment, width `--settings-nav-width`) beside the scrolling
+  `#settings-page`. Nav rows come from `SETTINGS_SECTIONS` with
+  `data-action="settings-section"`; clicking a row calls `scrollSettingsSection`, scrolls
+  the page to the section (14px top offset, Accounts to 0), and marks the row active with
+  `aria-current="true"`. A passive scroll listener on `#settings-page` calls
+  `syncSettingsNavActive`, which marks the last section crossing the page top +56px
+  threshold (and the last section at the bottom). Re-rendering or reopening Settings
+  preserves the page scrollTop; `openSettings(focus)` still scrolls to and focuses the
+  Updates button, AI controls, or setup callout as before. The Updates
   section compares `APP_VERSION` with GitHub's latest release. Automatic checks are off by
   default; when enabled they run after 15 seconds and then at 1, 5, or 8 hour intervals.
   `POST /api/update/check` returns the latest tag, URL, whether it is newer, the

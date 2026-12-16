@@ -125,6 +125,16 @@ const SNIPPETS = [
     description: "Pull request and issue activity from GitHub notification emails.",
   },
 ];
+const SETTINGS_SECTIONS = [
+  { id: "accounts", label: "Accounts", icon: "users" },
+  { id: "appearance", label: "Appearance", icon: "palette" },
+  { id: "reading", label: "Reading", icon: "eye" },
+  { id: "window", label: "Window", icon: "columns" },
+  { id: "updates", label: "Updates", icon: "refresh" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "mail", label: "Mail", icon: "mail" },
+  { id: "ai", label: "AI summaries", icon: "summary" },
+];
 
 const DEFAULT_PREFS = {
   theme: "fog",
@@ -7555,16 +7565,87 @@ function updateSnippetSlot() {
   slot.innerHTML = snippetSlotHtml(currentThread());
 }
 
+function settingsNavHtml() {
+  return SETTINGS_SECTIONS.map(
+    (section) =>
+      `<button type="button" class="settings-nav-row" data-action="settings-section" data-section="${esc(
+        section.id
+      )}">${icon(section.icon, 15)}<span class="settings-nav-label">${esc(
+        section.label
+      )}</span></button>`
+  ).join("");
+}
+
+function syncSettingsNavActive(sectionId = null) {
+  const pane = $("#settings-pane");
+  const page = $("#settings-page", pane);
+  if (!pane || !page) return;
+  const sections = $$(".settings-section", page);
+  if (!sections.length) return;
+  let active = sectionId;
+  if (!active) {
+    const threshold = page.getBoundingClientRect().top + 56;
+    active = sections[0].dataset.section || "accounts";
+    for (const section of sections) {
+      if (section.getBoundingClientRect().top <= threshold) {
+        active = section.dataset.section || active;
+      } else {
+        break;
+      }
+    }
+    if (
+      page.scrollTop + page.clientHeight >=
+      page.scrollHeight - 2
+    ) {
+      active = sections[sections.length - 1].dataset.section || active;
+    }
+  }
+  for (const row of $$(".settings-nav-row", pane)) {
+    const current = row.dataset.section === active;
+    row.classList.toggle("active", current);
+    if (current) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  }
+}
+
+function scrollSettingsSection(sectionId) {
+  const page = $("#settings-page", $("#settings-pane"));
+  if (!page || !sectionId) return;
+  if (sectionId === "accounts") {
+    page.scrollTop = 0;
+    syncSettingsNavActive("accounts");
+    return;
+  }
+  const target = $(
+    `.settings-section[data-section="${sectionId}"]`,
+    page
+  );
+  if (!target) return;
+  const top =
+    target.getBoundingClientRect().top -
+    page.getBoundingClientRect().top +
+    page.scrollTop -
+    14;
+  page.scrollTop = Math.max(0, top);
+  syncSettingsNavActive(sectionId);
+}
+
 function renderSettings() {
   const pane = $("#settings-pane");
   pane.hidden = !state.settingsOpen;
   if (!state.settingsOpen) return;
-  const scroll = pane.scrollTop;
+  const previousPage = $("#settings-page", pane);
+  const scroll = previousPage ? previousPage.scrollTop : 0;
   const settings = state.settings;
   pane.innerHTML = `<header class="settings-head">
     <div class="settings-head-inner"><h1>Settings</h1></div>
   </header>
-  <div class="settings-inner">
+  <div class="settings-body">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <div class="settings-nav-list">${settingsNavHtml()}</div>
+    </nav>
+    <div class="settings-page" id="settings-page">
+      <div class="settings-inner">
     <section class="settings-section" data-section="accounts">
       <h2>Accounts</h2>
       <div class="settings-group">
@@ -7942,27 +8023,36 @@ function renderSettings() {
         }
       </div>
     </section>
+      </div>
+    </div>
   </div>`;
   updateNotificationSoundUi();
   refreshUpdateStatus();
-  pane.scrollTop = scroll;
-  if (state.settingsFocus) {
-    const target = $(`[data-section="${state.settingsFocus}"]`, pane);
-    if (target) {
-      if (state.settingsFocus === "accounts") {
-        pane.scrollTop = 0;
-      } else {
-        target.scrollIntoView({ block: "start" });
-      }
-      const input =
-        state.settingsFocus === "ai"
-          ? $("#ai-base-url", pane) || $("#ai-enabled-toggle", pane)
-          : state.settingsFocus === "updates"
-            ? $("#update-check-btn", pane)
-            : $('[data-action="google-setup-open"]', pane);
-      if (input) setTimeout(() => input.focus({ preventScroll: true }), 20);
-    }
-    state.settingsFocus = null;
+  const page = $("#settings-page", pane);
+  if (!page) return;
+  page.addEventListener(
+    "scroll",
+    () => syncSettingsNavActive(),
+    { passive: true }
+  );
+  const focus = state.settingsFocus;
+  state.settingsFocus = null;
+  const target = focus
+    ? $(`.settings-section[data-section="${focus}"]`, page)
+    : null;
+  if (focus && target) {
+    scrollSettingsSection(focus);
+    const input =
+      focus === "ai"
+        ? $("#ai-base-url", pane) || $("#ai-enabled-toggle", pane)
+        : focus === "updates"
+          ? $("#update-check-btn", pane)
+          : $('[data-action="google-setup-open"]', pane);
+    if (input) setTimeout(() => input.focus({ preventScroll: true }), 20);
+    syncSettingsNavActive(focus);
+  } else {
+    page.scrollTop = scroll;
+    syncSettingsNavActive();
   }
 }
 
@@ -12391,6 +12481,9 @@ async function handleAction(element, event) {
       return;
     case "settings":
       openSettings();
+      return;
+    case "settings-section":
+      scrollSettingsSection(element.dataset.section || "");
       return;
     case "snippets-open":
       openSnippetsModal();
