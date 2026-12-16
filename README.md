@@ -322,7 +322,7 @@ Notification settings include:
   header is split evenly between a status panel on the left and the repo, title, and link
   on the right, fading between them with a soft gradient. The card border and tint match
   the status: merged purple, approved green, open accent, review or changes amber, and
-  closed red. Long activity lists start with the latest four updates and expand behind
+  closed red. Long activity lists start with the latest three updates and expand behind
   **Show earlier updates**. Release notices and other GitHub mail without a recognised PR
   or issue activity are left alone.
 - **Account badge** and **Label** placement can each be set before or after the sender or

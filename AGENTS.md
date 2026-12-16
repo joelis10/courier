@@ -279,7 +279,7 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   linked title, and an **Open on GitHub** text link (both `_blank` external links). Status
   remains in the card's `aria-label`. Activities are chronological (oldest first, ties
   kept in message order) with commits, deployment status, and comment excerpts. Long
-  lists initially show the latest four activities in chronological order with **Show N
+  lists initially show the latest three activities in chronological order with **Show N
   earlier updates** / **Show less** controlled by `state.snippetExpanded` keyed by thread
   and snippet id. Escape closes the modal without closing Settings.
 - Message width is controlled by `prefs.contentWidth`: standard 880px, wide 1120px

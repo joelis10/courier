@@ -7398,7 +7398,7 @@ function snippetCardHtml(thread, snippet) {
         first.index - second.index
     )
     .map((entry) => entry.activity);
-  const limit = 4;
+  const limit = 3;
   const visible = expanded
     ? ordered
     : ordered.slice(Math.max(0, ordered.length - limit));
