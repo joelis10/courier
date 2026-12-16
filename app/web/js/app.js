@@ -142,6 +142,7 @@ const DEFAULT_PREFS = {
   labelPosition: "after-subject",
   emojiSkinTone: "default",
   snippets: { github: true },
+  snippetsCollapsed: false,
   sidebarWidth: null,
   listWidth: null,
   emailTheme: "fog",
@@ -1654,8 +1655,11 @@ function mountThreadContent(thread, messages, account, options = {}) {
   inner.classList.toggle("is-settling", settling);
   content.innerHTML = threadBodyHtml(thread, messages, account, settling);
   updateSnippetSlot();
+  const anchorSnippet = Boolean(
+    options.anchorSnippet && $("#snippet-slot .snippet-card")
+  );
   const settleTick = settling
-    ? beginReaderSettle(state.selectedKey, expandedCount)
+    ? beginReaderSettle(state.selectedKey, expandedCount, anchorSnippet)
     : null;
   for (const host of $$("[data-body-message-id]", content)) {
     const message = messages.find(
@@ -1687,7 +1691,12 @@ function mountThreadContent(thread, messages, account, options = {}) {
   syncSummaryOverflow();
   updateReaderPane();
   if (options.settle && !settleTick) {
-    settleReaderAtLastMessage(state.selectedKey);
+    if (anchorSnippet) {
+      state.readerSettleToken += 1;
+      reader.scrollTop = 0;
+    } else {
+      settleReaderAtLastMessage(state.selectedKey);
+    }
   }
 }
 
@@ -1743,6 +1752,7 @@ function renderReader(options = {}) {
     updateThreadToolbarState(thread);
     mountThreadContent(thread, messages, account, {
       settle: options.settle,
+      anchorSnippet: options.anchorSnippet,
       scrollTop: previousScroll,
     });
     return;
@@ -1756,6 +1766,7 @@ function renderReader(options = {}) {
   state.readerChromeKey = state.selectedKey;
   mountThreadContent(thread, messages, account, {
     settle: options.settle,
+    anchorSnippet: options.anchorSnippet,
     scrollTop: previousScroll,
   });
 }
@@ -7389,6 +7400,7 @@ function snippetCardHtml(thread, snippet) {
     snippet.id
   }`;
   const expanded = state.snippetExpanded.has(key);
+  const collapsed = Boolean(state.prefs.snippetsCollapsed);
   const ordered = activities
     .map((activity, index) => ({ activity, index }))
     .sort(
@@ -7427,7 +7439,7 @@ function snippetCardHtml(thread, snippet) {
       ? `Issue #${snippet.number}`
       : `PR #${snippet.number}`;
   const more =
-    ordered.length > limit
+    !collapsed && ordered.length > limit
       ? `<div class="snippet-foot"><button type="button" class="link-btn snippet-more" data-action="snippet-toggle" data-snippet="${esc(
           snippet.id
         )}" aria-expanded="${expanded}">${
@@ -7478,9 +7490,11 @@ function snippetCardHtml(thread, snippet) {
       : ""
   }`;
   const statusIcon = statusIcons[tone] || "gitPullRequest";
-  return `<section class="snippet-card tone-${esc(
-    tone
-  )}" data-snippet-id="${esc(snippet.id)}" aria-label="${esc(
+  const activityId = `snippet-activities-${esc(snippet.id)}`;
+  const toggleLabel = collapsed ? "Show activity" : "Hide activity";
+  return `<section class="snippet-card tone-${esc(tone)}${
+    collapsed ? " is-collapsed" : ""
+  }" data-snippet-id="${esc(snippet.id)}" aria-label="${esc(
     snippet.provider || "GitHub"
   )} ${esc(kindLabel)} snippet: ${esc(status)}">
     <div class="snippet-head">
@@ -7501,13 +7515,26 @@ function snippetCardHtml(thread, snippet) {
           <span>${esc(kindLabel)}</span>
         </div>
         ${titleHtml}
-        ${openLink}
+        <div class="snippet-links">
+          ${openLink}
+          <button type="button" class="snippet-activity-toggle" data-action="snippet-collapse" data-snippet="${esc(
+            snippet.id
+          )}" aria-expanded="${
+            collapsed ? "false" : "true"
+          }" aria-controls="${activityId}" title="${toggleLabel}">${icon(
+            collapsed ? "chevronDown" : "chevronUp",
+            12
+          )}<span>${toggleLabel}</span></button>
+        </div>
       </div>
     </div>
-    <ol class="snippet-activities">${visible
-      .map(snippetActivityHtml)
-      .join("")}</ol>
-    ${more}
+    ${
+      collapsed
+        ? ""
+        : `<ol class="snippet-activities" id="${activityId}">${visible
+            .map(snippetActivityHtml)
+            .join("")}</ol>${more}`
+    }
   </section>`;
 }
 
@@ -8509,7 +8536,7 @@ function clearReaderSettling() {
   if (inner) inner.classList.remove("is-settling");
 }
 
-function beginReaderSettle(key, pending) {
+function beginReaderSettle(key, pending, anchorSnippet = false) {
   const reader = $("#reader");
   const inner = $(".reader-inner", reader);
   const spinner = $("#reader-settling", reader);
@@ -8530,6 +8557,11 @@ function beginReaderSettle(key, pending) {
     }
     inner.classList.remove("is-settling");
     spinner.remove();
+    if (anchorSnippet) {
+      state.readerSettleToken += 1;
+      reader.scrollTop = 0;
+      return;
+    }
     const messageCount = reader.querySelectorAll(
       ".message, .collapsed-message"
     ).length;
@@ -8685,9 +8717,6 @@ async function refreshSelectedThreadIfNeeded(options = {}) {
 
 function defaultExpanded(messages) {
   if (!messages.length) return new Set();
-  if (messages.length <= 3) {
-    return new Set(messages.map((message) => message.id));
-  }
   return new Set([messages[messages.length - 1].id]);
 }
 
@@ -8759,6 +8788,7 @@ async function openThread(accountId, threadId, options = {}) {
       resetScroll: true,
       settle: true,
       preserveChrome: true,
+      anchorSnippet: true,
     });
     renderList();
     updateReaderPane();
@@ -12376,6 +12406,17 @@ async function handleAction(element, event) {
       else state.snippetExpanded.add(key);
       updateSnippetSlot();
       const button = $$(".snippet-more").find(
+        (candidate) => candidate.dataset.snippet === id
+      );
+      if (button) button.focus({ preventScroll: true });
+      return;
+    }
+    case "snippet-collapse": {
+      const id = element.dataset.snippet || "";
+      state.prefs.snippetsCollapsed = !state.prefs.snippetsCollapsed;
+      savePrefs();
+      updateSnippetSlot();
+      const button = $$(".snippet-activity-toggle").find(
         (candidate) => candidate.dataset.snippet === id
       );
       if (button) button.focus({ preventScroll: true });

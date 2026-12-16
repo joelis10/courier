@@ -323,19 +323,22 @@ Notification settings include:
   on the right, fading between them with a soft gradient. The card border and tint match
   the status: merged purple, approved green, open accent, review or changes amber, and
   closed red. Long activity lists start with the latest three updates and expand behind
-  **Show earlier updates**. Release notices and other GitHub mail without a recognised PR
-  or issue activity are left alone.
+  **Show earlier updates**. **Hide activity** collapses the activity area to just the
+  header, and that collapsed state is remembered for the next snippet you open. Release
+  notices and other GitHub mail without a recognised PR or issue activity are left alone.
 - **Account badge** and **Label** placement can each be set before or after the sender or
   subject. When they share a position, the account badge appears first.
 - Opening a thread keeps its subject, account badge, and message count visible while a
   spinner fills only the message area. Once the messages, frames, and images have finished
   laying out, the thread appears without rebuilding the header or action bar. Multi-message
   threads jump once to the top of the latest message instead of drifting as earlier
-  content loads; single-message threads stay at the top. If new mail arrives while the
-  thread is open, it is fetched and added in place.
-- Click a message header in a thread to collapse or expand it, or use the chevron. The
-  expansion layout resets when the thread is reopened or refreshed, so older expanded
-  messages cannot change the final jump position.
+  content loads, unless a snippet is shown above the thread: then the reader stays at the
+  top so the snippet is visible. Single-message threads stay at the top. If new mail
+  arrives while the thread is open, it is fetched and added in place.
+- Click a message header in a thread to collapse or expand it, or use the chevron. Only
+  the newest message starts expanded in a thread, and the expansion layout resets when the
+  thread is reopened or refreshed so older expanded messages cannot change the final jump
+  position.
 - Reply all, Reply, and Forward below each message are spaced buttons with icons. Reply
   recipients keep their display names; bare addresses are filled from past contacts when
   Courier knows a real name. Cc recipients are shown beside the To summary in the expanded

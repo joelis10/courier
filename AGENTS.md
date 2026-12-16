@@ -254,8 +254,8 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   switch per snippet. The modal toggles `state.prefs.snippets[id]` and saves through
   `/api/prefs`; the master switch turns every available snippet on or off and reflects
   whether all are enabled. `UI_PREF_DEFAULTS["snippets"]` starts as `{"github": true}`;
-  `_clean_ui_prefs` accepts only known boolean snippet ids. `SNIPPETS` in `app.js`
-  mirrors the available providers.
+  `_clean_ui_prefs` accepts only known boolean snippet ids and the global
+  `snippetsCollapsed` toggle. `SNIPPETS` in `app.js` mirrors the available providers.
 - `app/snippets.py` computes snippets server-side in `/api/thread` (key `snippets`) so the
   browser only renders structured data, never scraped HTML. The GitHub snippet requires a
   GitHub notification subject `[owner/repo] Title (PR #N)` / `(Issue #N)` (the PR/Issue
@@ -281,7 +281,16 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   kept in message order) with commits, deployment status, and comment excerpts. Long
   lists initially show the latest three activities in chronological order with **Show N
   earlier updates** / **Show less** controlled by `state.snippetExpanded` keyed by thread
-  and snippet id. Escape closes the modal without closing Settings.
+  and snippet id. The header's **Hide activity** / **Show activity** button toggles the
+  whole activity area (the list and earlier-updates button) while keeping the status
+  panel, repo/title, and links visible; the state is the persisted boolean
+  `prefs.snippetsCollapsed` (default false) so collapsing one snippet keeps the next
+  snippet collapsed too. Use `chevronUp` when open and `chevronDown` when collapsed.
+  Escape closes the modal without closing Settings. Opening a thread
+  passes `anchorSnippet: true` through `renderReader`/`mountThreadContent`; when a
+  `.snippet-card` is visible in `#snippet-slot`, the reader stays anchored at the top of
+  the thread (scrollTop 0, no latest-message jump during/after settling) so the snippet
+  is visible instead of scrolling past it to the latest message.
 - Message width is controlled by `prefs.contentWidth`: standard 880px, wide 1120px
   (default), full. The server writes it to `<html data-content-width>` before paint.
 - Reply composer is never an overlay. Tray mode splits the reader vertically; panel
@@ -801,14 +810,15 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - Opening a thread keeps its toolbar, subject, account badge, and message count visible
   while a spinner occupies only the thread body area. The body stays `visibility: hidden`
   until every rendered message frame has loaded, measured, and settled its images; then
-  the spinner is removed. Multi-message threads scroll once to the latest message;
-  single-message threads stay at the top of that message. Expansion state is reset on
-  every open, and on a background refresh only when visible messages actually changed: all
-  messages for three or fewer, otherwise only the newest. Carrying old expansion state
-  across a refresh let previously expanded images shift the final scroll position. A
-  metadata-only refresh caused by the open reply draft must leave the existing frames,
-  expansion, and scroll untouched. The spinner has a three second fallback so a failed
-  frame cannot leave the reader hidden.
+  the spinner is removed. Multi-message threads scroll once to the latest message unless
+  a visible snippet anchors the reader to the top of the thread; single-message threads
+  stay at the top of that message. Expansion state is reset on every open, and on a
+  background refresh only when visible messages actually changed: only the newest message
+  is expanded for every thread length (there is no fully-expanded short-thread exception).
+  Carrying old expansion state across a refresh let previously expanded images shift the
+  final scroll position. A metadata-only refresh caused by the open reply draft must leave
+  the existing frames, expansion, and scroll untouched. The spinner has a three second
+  fallback so a failed frame cannot leave the reader hidden.
 - The loading-to-content handoff must replace only `.thread-content` with
   `preserveChrome: true`; rebuilding the toolbar or `.thread-head` there causes visible
   flicker. `updateThreadHead` and `updateThreadToolbarState` adjust the existing nodes in

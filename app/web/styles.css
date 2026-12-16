@@ -2000,6 +2000,10 @@ html[data-content-width="full"] .reader-inner {
   );
 }
 
+.snippet-card.is-collapsed .snippet-head {
+  border-bottom-color: transparent;
+}
+
 html[data-theme="graphite"] .snippet-head,
 html[data-theme="midnight"] .snippet-head {
   background: linear-gradient(
@@ -2106,9 +2110,16 @@ a.snippet-title:hover {
   text-decoration: underline;
 }
 
-.snippet-open-link {
-  align-self: flex-start;
+.snippet-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   margin-top: 2px;
+}
+
+.snippet-open-link,
+.snippet-activity-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -2118,11 +2129,20 @@ a.snippet-title:hover {
   text-decoration: none;
 }
 
-.snippet-open-link:hover {
+.snippet-open-link:hover,
+.snippet-activity-toggle:hover {
   text-decoration: underline;
 }
 
-.snippet-open-link .icon {
+.snippet-activity-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.snippet-open-link .icon,
+.snippet-activity-toggle .icon {
   width: 12px;
   height: 12px;
 }

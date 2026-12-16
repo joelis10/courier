@@ -72,6 +72,7 @@ UI_PREF_DEFAULTS = {
     "labelPosition": "after-subject",
     "emojiSkinTone": "default",
     "snippets": {"github": True},
+    "snippetsCollapsed": False,
     "sidebarWidth": None,
     "listWidth": None,
     "emailTheme": "fog",
@@ -104,6 +105,7 @@ UI_BOOLEAN_PREFS = {
     "aiEnabled",
     "googleSetupSeen",
     "updateAuto",
+    "snippetsCollapsed",
 }
 
 

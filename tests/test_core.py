@@ -1690,6 +1690,15 @@ class UIPrefsTests(unittest.TestCase):
 
     def test_snippet_preferences_default_and_validate(self):
         self.assertEqual(_clean_ui_prefs({})["snippets"], {"github": True})
+        self.assertFalse(_clean_ui_prefs({})["snippetsCollapsed"])
+        self.assertTrue(
+            _clean_ui_prefs({"snippetsCollapsed": True})["snippetsCollapsed"]
+        )
+        self.assertFalse(
+            _clean_ui_prefs({"snippetsCollapsed": "yes"})[
+                "snippetsCollapsed"
+            ]
+        )
         self.assertEqual(
             _clean_ui_prefs({"snippets": {"github": False}})["snippets"],
             {"github": False},
