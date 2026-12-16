@@ -1612,6 +1612,7 @@ class SnippetTests(unittest.TestCase):
         self.assertEqual(snippet["kind"], "issue")
         self.assertEqual(snippet["url"], "https://github.com/mrzen/app/issues/5")
         self.assertEqual(snippet["status"], "Closed")
+        self.assertEqual(snippet["tone"], "closed")
         self.assertIsNone(
             github_snippet(
                 {"subject": "[mrzen/app] Release v1.2.3"}, messages

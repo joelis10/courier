@@ -2,6 +2,16 @@
    A cool, quiet mail window with fine bevels and paper-like surfaces. */
 
 :root {
+  --snippet-merged-rgb: 122, 79, 201;
+  --snippet-merged-ink: #5f34ad;
+  --snippet-approved-rgb: 42, 133, 82;
+  --snippet-approved-ink: #1d6f41;
+  --snippet-review-rgb: 177, 111, 22;
+  --snippet-review-ink: #87510d;
+  --snippet-changes-rgb: 177, 111, 22;
+  --snippet-changes-ink: #87510d;
+  --snippet-closed-rgb: 174, 65, 58;
+  --snippet-closed-ink: #952e29;
   --ui-font: "Liberation Sans", "Helvetica Neue", Arial, sans-serif;
   --accent: #3e6fa8;
   --accent-rgb: 62, 111, 168;
@@ -109,6 +119,20 @@ html[data-theme="sepia"] {
   --switch-off: #b4a389;
   --avatar-border: rgba(40, 28, 10, 0.22);
   --accent-ink: #315a86;
+}
+
+html[data-theme="graphite"],
+html[data-theme="midnight"] {
+  --snippet-merged-rgb: 139, 102, 217;
+  --snippet-merged-ink: #c7aaf5;
+  --snippet-approved-rgb: 55, 150, 96;
+  --snippet-approved-ink: #83d7a8;
+  --snippet-review-rgb: 197, 132, 47;
+  --snippet-review-ink: #e6bd78;
+  --snippet-changes-rgb: 197, 132, 47;
+  --snippet-changes-ink: #e6bd78;
+  --snippet-closed-rgb: 202, 86, 78;
+  --snippet-closed-ink: #eda39d;
 }
 
 html[data-theme="graphite"] {
@@ -1919,68 +1943,128 @@ html[data-content-width="full"] .reader-inner {
 
 .snippet-card {
   --snippet-tone-rgb: var(--accent-rgb);
+  --snippet-tone-ink: var(--accent-ink);
   margin: 14px 0 4px;
-  border: 1px solid rgba(var(--snippet-tone-rgb), 0.48);
+  border: 1px solid rgba(var(--snippet-tone-rgb), 0.46);
   border-radius: 6px;
   background-color: var(--surface);
   background-image: linear-gradient(
     to bottom,
-    rgba(var(--snippet-tone-rgb), 0.2),
-    rgba(var(--snippet-tone-rgb), 0.09) 90px,
-    rgba(var(--snippet-tone-rgb), 0.06)
+    rgba(var(--snippet-tone-rgb), 0.09),
+    transparent 120px
   );
-  box-shadow: inset 0 1px 0 var(--highlight),
-    inset 3px 0 0 rgba(var(--snippet-tone-rgb), 0.82),
-    0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: inset 0 1px 0 var(--highlight), 0 1px 2px rgba(0, 0, 0, 0.05);
   overflow: hidden;
 }
 
 .snippet-card.tone-merged {
-  --snippet-tone-rgb: 130, 92, 200;
+  --snippet-tone-rgb: var(--snippet-merged-rgb);
+  --snippet-tone-ink: var(--snippet-merged-ink);
 }
 
 .snippet-card.tone-approved {
-  --snippet-tone-rgb: 48, 138, 86;
+  --snippet-tone-rgb: var(--snippet-approved-rgb);
+  --snippet-tone-ink: var(--snippet-approved-ink);
 }
 
-.snippet-card.tone-review,
+.snippet-card.tone-review {
+  --snippet-tone-rgb: var(--snippet-review-rgb);
+  --snippet-tone-ink: var(--snippet-review-ink);
+}
+
 .snippet-card.tone-changes {
-  --snippet-tone-rgb: 188, 124, 38;
+  --snippet-tone-rgb: var(--snippet-changes-rgb);
+  --snippet-tone-ink: var(--snippet-changes-ink);
 }
 
 .snippet-card.tone-closed {
-  --snippet-tone-rgb: 118, 124, 130;
+  --snippet-tone-rgb: var(--snippet-closed-rgb);
+  --snippet-tone-ink: var(--snippet-closed-ink);
+}
+
+.snippet-card.tone-open {
+  --snippet-tone-rgb: var(--accent-rgb);
+  --snippet-tone-ink: var(--accent-ink);
 }
 
 .snippet-head {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 13px 11px;
-  border-bottom: 1px solid rgba(var(--snippet-tone-rgb), 0.2);
+  align-items: stretch;
+  border-bottom: 1px solid rgba(var(--snippet-tone-rgb), 0.16);
+  background: linear-gradient(
+    90deg,
+    rgba(var(--snippet-tone-rgb), 0.18) 0%,
+    rgba(var(--snippet-tone-rgb), 0.18) 25%,
+    rgba(var(--snippet-tone-rgb), 0) 75%,
+    rgba(var(--snippet-tone-rgb), 0) 100%
+  );
 }
 
-.snippet-icon {
+html[data-theme="graphite"] .snippet-head,
+html[data-theme="midnight"] .snippet-head {
+  background: linear-gradient(
+    90deg,
+    rgba(var(--snippet-tone-rgb), 0.23) 0%,
+    rgba(var(--snippet-tone-rgb), 0.23) 25%,
+    rgba(var(--snippet-tone-rgb), 0) 75%,
+    rgba(var(--snippet-tone-rgb), 0) 100%
+  );
+}
+
+.snippet-status-panel {
+  flex: 0 0 50%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 14px;
+}
+
+.snippet-status-icon {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(var(--snippet-tone-rgb), 0.42);
-  border-radius: 6px;
-  background: rgba(var(--snippet-tone-rgb), 0.13);
-  color: var(--text-2);
-  box-shadow: inset 0 1px 0 var(--highlight);
+  border-radius: 50%;
+  background: rgba(var(--snippet-tone-rgb), 0.22);
+  color: var(--snippet-tone-ink);
+  box-shadow: inset 0 0 0 1px rgba(var(--snippet-tone-rgb), 0.38);
 }
 
-.snippet-icon .icon {
-  width: 15px;
-  height: 15px;
+.snippet-status-icon .icon {
+  width: 19px;
+  height: 19px;
+}
+
+.snippet-status-copy {
+  min-width: 0;
+}
+
+.snippet-status-label {
+  color: var(--snippet-tone-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.005em;
+}
+
+.snippet-status-meta {
+  margin-top: 3px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+
+.snippet-status-time {
+  white-space: nowrap;
 }
 
 .snippet-head-main {
-  flex: 1;
+  flex: 1 1 50%;
   min-width: 0;
+  padding: 13px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2022,32 +2106,23 @@ a.snippet-title:hover {
   text-decoration: underline;
 }
 
-.snippet-open {
-  flex: none;
+.snippet-open-link {
+  align-self: flex-start;
+  margin-top: 2px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 25px;
-  margin-top: 1px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background-color: var(--surface);
-  background-image: linear-gradient(to bottom, var(--gloss), transparent 55%);
   color: var(--text-2);
   font-size: 11px;
   font-weight: 600;
   text-decoration: none;
-  white-space: nowrap;
-  box-shadow: inset 0 1px 0 var(--highlight);
 }
 
-.snippet-open:hover {
-  border-color: var(--muted);
-  color: var(--text);
+.snippet-open-link:hover {
+  text-decoration: underline;
 }
 
-.snippet-open .icon {
+.snippet-open-link .icon {
   width: 12px;
   height: 12px;
 }
@@ -2075,17 +2150,12 @@ a.snippet-title:hover {
   height: 5px;
   margin-top: 5px;
   border-radius: 50%;
-  background: var(--faint);
+  background: rgba(var(--snippet-tone-rgb), 0.6);
 }
 
-.snippet-activity.kind-merged .snippet-activity-node,
-.snippet-activity.kind-approved .snippet-activity-node {
-  background: var(--accent);
-}
-
-.snippet-activity.kind-review_requested .snippet-activity-node,
-.snippet-activity.kind-changes_requested .snippet-activity-node {
-  background: var(--warn);
+.snippet-activity:last-child .snippet-activity-node {
+  background: rgb(var(--snippet-tone-rgb));
+  box-shadow: 0 0 0 2px rgba(var(--snippet-tone-rgb), 0.16);
 }
 
 .snippet-activity-main {
@@ -2119,7 +2189,7 @@ a.snippet-title:hover {
 .snippet-activity-note {
   margin: 4px 0 0;
   padding-left: 8px;
-  border-left: 2px solid var(--hairline);
+  border-left: 2px solid rgba(var(--snippet-tone-rgb), 0.2);
   color: var(--text-2);
   font-size: 11.5px;
   line-height: 1.45;

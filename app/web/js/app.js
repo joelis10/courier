@@ -7415,12 +7415,12 @@ function snippetCardHtml(thread, snippet) {
       )}</a>`
     : `<span class="snippet-title">${displayText(snippet.title || "")}</span>`;
   const openLink = validUrl
-    ? `<a class="snippet-open" href="${esc(
+    ? `<a class="snippet-open-link" href="${esc(
         url
       )}" target="_blank" rel="noreferrer" aria-label="Open on GitHub" title="Open on GitHub">${icon(
         "external",
-        13
-      )}<span>Open</span></a>`
+        12
+      )}<span>Open on GitHub</span></a>`
     : "";
   const kindLabel =
     snippet.kind === "issue"
@@ -7440,16 +7440,60 @@ function snippetCardHtml(thread, snippet) {
       : "";
   const tone = String(snippet.tone || "open").replace(/[^a-z-]/g, "");
   const status = snippet.status || "Open";
+  const statusIcons = {
+    merged: "gitMerge",
+    approved: "checkCircle",
+    review: "eye",
+    changes: "warning",
+    closed: "xCircle",
+    open: "gitPullRequest",
+  };
+  const statusKinds = {
+    merged: "merged",
+    approved: "approved",
+    review: "review_requested",
+    changes: "changes_requested",
+    closed: "closed",
+  };
+  const statusKind = statusKinds[tone] || "";
+  let statusActivity = null;
+  if (statusKind) {
+    for (let index = ordered.length - 1; index >= 0; index -= 1) {
+      if (ordered[index].kind === statusKind) {
+        statusActivity = ordered[index];
+        break;
+      }
+    }
+  }
+  if (!statusActivity) statusActivity = ordered[ordered.length - 1] || null;
+  const statusSummary = statusActivity
+    ? `${statusActivity.actor || ""} ${statusActivity.action || ""}`.trim()
+    : status;
+  const statusTime = statusActivity
+    ? formatSnippetDate(statusActivity.date)
+    : "";
+  const statusMeta = `${displayText(statusSummary)}${
+    statusTime
+      ? `<span class="snippet-status-time"> · ${esc(statusTime)}</span>`
+      : ""
+  }`;
+  const statusIcon = statusIcons[tone] || "gitPullRequest";
   return `<section class="snippet-card tone-${esc(
     tone
   )}" data-snippet-id="${esc(snippet.id)}" aria-label="${esc(
     snippet.provider || "GitHub"
   )} ${esc(kindLabel)} snippet: ${esc(status)}">
     <div class="snippet-head">
-      <span class="snippet-icon" aria-hidden="true">${icon(
-        "gitPullRequest",
-        16
-      )}</span>
+      <div class="snippet-status-panel">
+        <span class="snippet-status-icon" aria-hidden="true">${icon(
+          statusIcon,
+          19
+        )}</span>
+        <div class="snippet-status-copy">
+          <div class="snippet-status-label">${esc(status)}</div>
+          <div class="snippet-status-meta">${statusMeta}</div>
+        </div>
+      </div>
       <div class="snippet-head-main">
         <div class="snippet-kicker">
           <span class="snippet-repo">${displayText(snippet.repo || "")}</span>
@@ -7457,8 +7501,8 @@ function snippetCardHtml(thread, snippet) {
           <span>${esc(kindLabel)}</span>
         </div>
         ${titleHtml}
+        ${openLink}
       </div>
-      ${openLink}
     </div>
     <ol class="snippet-activities">${visible
       .map(snippetActivityHtml)

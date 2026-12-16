@@ -267,12 +267,18 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   deployment rows with project/status. Do not show snippets for every GitHub email: release
   notices and unrecognised formats return no snippet. Status is derived from the activity
   sequence (Merged/Closed/Approved/Changes requested/Review requested/Open) and returned
-  with `title`, `repo`, `number`, `url`, `kind`, `activities`. The whole card is tinted
-  and bordered by its status tone (merged purple, approved green, open accent, review or
-  changes amber, closed grey) instead of showing a status badge; the status remains in the
-  card's `aria-label`. The card also shows the repo, PR/issue number, linked title and
-  **Open** link (both `_blank` external links), chronological activities (oldest first,
-  ties kept in message order), commits, deployment status, and comment excerpts. Long
+  with `title`, `repo`, `number`, `url`, `kind`, `activities`. No status badge is shown.
+  The card uses a consistent tone-coloured 1px border all around (no thicker left edge)
+  and a subtle tone wash: merged purple, approved green, open accent, review/changes
+  amber, closed red. Its header is a 50/50 split with no dividing line: the left status
+  panel holds a 36px circular tinted icon, bold tone-ink status label, and the latest
+  status-related activity actor/action and time; the header background fades from the
+  tone tint across the middle half of the header (25%–75%) into the right panel. Status
+  icons: merged `gitMerge`, approved `checkCircle`, review `eye`, changes `warning`,
+  closed `xCircle`, open `gitPullRequest`. The right panel holds the repo/kind kicker,
+  linked title, and an **Open on GitHub** text link (both `_blank` external links). Status
+  remains in the card's `aria-label`. Activities are chronological (oldest first, ties
+  kept in message order) with commits, deployment status, and comment excerpts. Long
   lists initially show the latest four activities in chronological order with **Show N
   earlier updates** / **Show less** controlled by `state.snippetExpanded` keyed by thread
   and snippet id. Escape closes the modal without closing Settings.
