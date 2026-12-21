@@ -9,8 +9,10 @@ from __future__ import annotations
 import base64
 import html
 import json
+import math
 import mimetypes
 import os
+import platform
 import re
 import secrets
 import threading
@@ -79,6 +81,7 @@ UI_PREF_DEFAULTS = {
     "closeBehavior": "tray",
     "minimizeBehavior": "default",
     "loginStartup": "off",
+    "nativeTitleBar": False,
     "notifyEnabled": True,
     "notifyArchived": False,
     "notifySound": "soft-knock",
@@ -103,6 +106,7 @@ UI_BOOLEAN_PREFS = {
     "notifyShowAccount",
     "notifyUseAI",
     "aiEnabled",
+    "nativeTitleBar",
     "googleSetupSeen",
     "updateAuto",
     "snippetsCollapsed",
@@ -236,6 +240,108 @@ def _clean_ui_prefs(value: Any) -> dict[str, Any]:
     return prefs
 
 
+_TITLEBAR_COLOR_RE = re.compile(
+    r"^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*[0-9.]+%?\s*,\s*[0-9.]+%?\s*,\s*[0-9.]+%?\s*(?:,\s*[0-9.]+%?\s*)?\))$"
+)
+_TITLEBAR_THEME_COLORS: dict[str, dict[str, str]] = {
+    "fog": {
+        "sidebar": "#e8ecef",
+        "chrome": "#e1e6e9",
+        "chrome_hi": "rgba(255, 255, 255, 0.64)",
+        "background_hi": "rgba(255, 255, 255, 0.6)",
+        "border": "#c6ced3",
+        "hairline": "rgba(35, 45, 55, 0.11)",
+    },
+    "linen": {
+        "sidebar": "#e9e1d2",
+        "chrome": "#e2d8c6",
+        "chrome_hi": "rgba(255, 255, 255, 0.62)",
+        "background_hi": "rgba(255, 255, 255, 0.58)",
+        "border": "#c7bca7",
+        "hairline": "rgba(60, 48, 30, 0.13)",
+    },
+    "sepia": {
+        "sidebar": "#e3d6c1",
+        "chrome": "#d9cbb5",
+        "chrome_hi": "rgba(255, 255, 255, 0.5)",
+        "background_hi": "rgba(255, 255, 255, 0.46)",
+        "border": "#bcab92",
+        "hairline": "rgba(70, 54, 30, 0.15)",
+    },
+    "graphite": {
+        "sidebar": "#232528",
+        "chrome": "#2a2d30",
+        "chrome_hi": "rgba(255, 255, 255, 0.055)",
+        "background_hi": "rgba(255, 255, 255, 0.055)",
+        "border": "#3b3e42",
+        "hairline": "rgba(255, 255, 255, 0.075)",
+    },
+    "midnight": {
+        "sidebar": "#16202b",
+        "chrome": "#1b2633",
+        "chrome_hi": "rgba(255, 255, 255, 0.06)",
+        "background_hi": "rgba(255, 255, 255, 0.05)",
+        "border": "#2b3948",
+        "hairline": "rgba(255, 255, 255, 0.072)",
+    },
+}
+
+
+def _default_titlebar_colors(theme: str) -> dict[str, dict[str, Any]]:
+    palette = _TITLEBAR_THEME_COLORS.get(
+        str(theme or "fog"), _TITLEBAR_THEME_COLORS["fog"]
+    )
+    return {
+        "left": {
+            "base": palette["sidebar"],
+            "gradient": "sidebar",
+            "hi": palette["chrome_hi"],
+            "highlight": palette["background_hi"],
+            "border": palette["hairline"],
+        },
+        "right": {
+            "base": palette["chrome"],
+            "gradient": "topbar",
+            "hi": palette["chrome_hi"],
+            "highlight": palette["background_hi"],
+            "border": palette["border"],
+        },
+    }
+
+
+def _clean_titlebar_color(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    color = value.strip()
+    if len(color) > 64 or not _TITLEBAR_COLOR_RE.match(color):
+        return None
+    return color
+
+
+def _clean_titlebar_bar_spec(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    base = _clean_titlebar_color(value.get("base"))
+    if not base:
+        return None
+    gradient = value.get("gradient")
+    if gradient not in ("topbar", "sidebar", "none"):
+        gradient = "none"
+    hi = _clean_titlebar_color(value.get("hi")) or base
+    highlight = (
+        _clean_titlebar_color(value.get("highlight"))
+        or "rgba(0, 0, 0, 0)"
+    )
+    border = _clean_titlebar_color(value.get("border")) or "rgba(0, 0, 0, 0)"
+    return {
+        "base": base,
+        "gradient": gradient,
+        "hi": hi,
+        "highlight": highlight,
+        "border": border,
+    }
+
+
 def _load_ui_prefs(store: Store) -> dict[str, Any]:
     try:
         parsed = json.loads(store.get_setting("ui_prefs") or "{}")
@@ -296,6 +402,20 @@ class App:
         self.choose_attachments = None
         self.choose_oauth_json = None
         self.choose_inline_image = None
+        self.apply_window_chrome = None
+        self.apply_titlebar_colors = None
+        self.get_window_debug = None
+        self.begin_window_move = None
+        self.window_action = None
+        self.titlebar_colors: dict[str, Any] = {}
+        self.window_chrome: dict[str, Any] = {
+            "available": False,
+            "active": False,
+            "left": [],
+            "right": [],
+            "left_inset": 0,
+            "right_inset": 0,
+        }
         self.notify_update = None
         self.restart_courier = None
         self.updates = UpdateManager(self)
@@ -312,6 +432,54 @@ class App:
                 pass
         if self._external_log:
             self._external_log(line)
+
+    def window_chrome_info(self) -> dict[str, Any]:
+        info = self.window_chrome if isinstance(self.window_chrome, dict) else {}
+        return {
+            "available": bool(info.get("available")),
+            "active": bool(info.get("active")),
+            "left": list(info.get("left") or []),
+            "right": list(info.get("right") or []),
+            "left_inset": int(info.get("left_inset") or 0),
+            "right_inset": int(info.get("right_inset") or 0),
+        }
+
+    def window_debug_info(self) -> dict[str, Any]:
+        os_release = ""
+        try:
+            with open("/etc/os-release", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith("PRETTY_NAME="):
+                        os_release = line.split("=", 1)[1].strip().strip('"')
+                        break
+        except OSError:
+            pass
+        gui: dict[str, Any] = {}
+        getter = getattr(self, "get_window_debug", None)
+        if callable(getter):
+            try:
+                result = getter()
+                if isinstance(result, dict):
+                    gui = result
+            except Exception as exc:
+                gui = {"error": str(exc)}
+        return {
+            "version": APP_VERSION,
+            "os": os_release or platform.platform(),
+            "kernel": platform.release(),
+            "desktop": os.environ.get("XDG_CURRENT_DESKTOP", ""),
+            "session_type": os.environ.get("XDG_SESSION_TYPE", ""),
+            "desktop_session": os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or "",
+            "gdk_backend": os.environ.get("GDK_BACKEND", ""),
+            "gtk_theme": os.environ.get("GTK_THEME", ""),
+            "display": os.environ.get("DISPLAY", ""),
+            "wayland_display": os.environ.get("WAYLAND_DISPLAY", ""),
+            "window_chrome": self.window_chrome_info(),
+            "titlebar_colors": dict(self.titlebar_colors or {}),
+            "gui": gui,
+        }
 
     def public_settings(self) -> dict[str, Any]:
         return {
@@ -368,6 +536,7 @@ class App:
             "sync": self.sync.status(),
             "settings": self.public_settings(),
             "prefs": _load_ui_prefs(self.store),
+            "window_chrome": self.window_chrome_info(),
             "oauth_pending": any(
                 p.get("status") == "pending" for p in self.oauth_pending.values()
             ),
@@ -638,15 +807,68 @@ class ApiHandler(BaseHTTPRequestHandler):
                     self._send_json(result)
                     return
                 if url.path == "/api/prefs":
+                    previous = _load_ui_prefs(self.app.store)
                     incoming = payload.get("prefs")
-                    merged = _load_ui_prefs(self.app.store)
+                    merged = dict(previous)
                     if isinstance(incoming, dict):
                         merged.update(incoming)
                     prefs = _clean_ui_prefs(merged)
                     self.app.store.set_setting(
                         "ui_prefs", json.dumps(prefs, separators=(",", ":"))
                     )
-                    self._send_json({"prefs": prefs})
+                    if (
+                        prefs.get("nativeTitleBar")
+                        != previous.get("nativeTitleBar")
+                    ):
+                        applier = getattr(
+                            self.app, "apply_window_chrome", None
+                        )
+                        if callable(applier):
+                            try:
+                                applied = applier(
+                                    bool(prefs.get("nativeTitleBar"))
+                                )
+                                if isinstance(applied, dict):
+                                    self.app.window_chrome = applied
+                            except Exception as exc:
+                                self.app.log(
+                                    f"native title bar update failed: {exc!r}"
+                                )
+                    self._send_json(
+                        {
+                            "prefs": prefs,
+                            "window_chrome": self.app.window_chrome_info(),
+                        }
+                    )
+                    return
+                if url.path == "/api/window/colors":
+                    cleaned: dict[str, Any] = {}
+                    for side in ("left", "right"):
+                        raw = payload.get(side)
+                        if raw is None:
+                            continue
+                        spec = _clean_titlebar_bar_spec(raw)
+                        if spec is not None:
+                            cleaned[side] = spec
+                    if not cleaned:
+                        raise ApiError("Invalid title bar colors.", 400)
+                    applier = getattr(self.app, "apply_titlebar_colors", None)
+                    if callable(applier):
+                        try:
+                            applied = applier(cleaned)
+                            if isinstance(applied, dict):
+                                self.app.titlebar_colors = applied
+                        except Exception as exc:
+                            self.app.log(
+                                f"native titlebar colors failed: {exc!r}"
+                            )
+                    self._send_json({"ok": True})
+                    return
+                if url.path == "/api/window/drag":
+                    self._window_drag(payload)
+                    return
+                if url.path == "/api/window/action":
+                    self._window_action(payload)
                     return
                 if url.path == "/api/oauth/start":
                     self._oauth_start(payload)
@@ -686,6 +908,9 @@ class ApiHandler(BaseHTTPRequestHandler):
 
         if path == "/api/state":
             self._send_json(self.app.state())
+            return
+        if path == "/api/window/debug":
+            self._send_json(self.app.window_debug_info())
             return
         if path == "/api/settings":
             self._send_json(self.app.public_settings())
@@ -1483,6 +1708,39 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------ settings
 
+    def _window_drag(self, payload: dict[str, Any]) -> None:
+        starter = getattr(self.app, "begin_window_move", None)
+        if not callable(starter):
+            raise ApiError(
+                "Window controls are only available in the desktop window.",
+                503,
+            )
+        values: list[float | None] = []
+        for key in ("screen_x", "screen_y", "client_x", "client_y"):
+            raw = payload.get(key)
+            if (
+                isinstance(raw, bool)
+                or not isinstance(raw, (int, float))
+                or not math.isfinite(raw)
+            ):
+                values.append(None)
+            else:
+                values.append(float(raw))
+        starter(*values)
+        self._send_json({"started": True})
+
+    def _window_action(self, payload: dict[str, Any]) -> None:
+        action = str(payload.get("action") or "")
+        if action not in ("minimize", "maximize", "toggle_maximize", "close"):
+            raise ApiError("Unknown window action.")
+        handler = getattr(self.app, "window_action", None)
+        if not callable(handler):
+            raise ApiError(
+                "Window controls are only available in the desktop window.",
+                503,
+            )
+        self._send_json({"ok": bool(handler(action))})
+
     def _save_settings(self, payload: dict[str, Any]) -> None:
         store = self.app.store
         if "oauth_client_id" in payload:
@@ -2253,13 +2511,32 @@ class ApiHandler(BaseHTTPRequestHandler):
             width_style.append(f"--sidebar-width:{prefs['sidebarWidth']}px")
         if prefs["listWidth"]:
             width_style.append(f"--list-width:{prefs['listWidth']}px")
+        chrome = self.app.window_chrome_info()
+        native_active = bool(
+            prefs.get("nativeTitleBar")
+            and chrome.get("available")
+            and chrome.get("active")
+        )
+        left_active = native_active and bool(chrome.get("left"))
+        right_active = native_active and bool(chrome.get("right"))
+        if native_active:
+            width_style.append(
+                f"--titlebar-left-inset:{int(chrome.get('left_inset') or 0)}px"
+            )
+            width_style.append(
+                f"--titlebar-right-inset:{int(chrome.get('right_inset') or 0)}px"
+            )
         if width_style:
             accent_style += ";" + ";".join(width_style)
         document = file.read_text(encoding="utf-8")
         document = re.sub(
             r"<html\b[^>]*>",
             f'<html lang="en" data-theme="{theme}" '
-            f'data-content-width="{content_width}" style="{accent_style}">',
+            f'data-content-width="{content_width}" '
+            f'data-native-titlebar="{"true" if native_active else "false"}" '
+            f'data-titlebar-left="{"true" if left_active else "false"}" '
+            f'data-titlebar-right="{"true" if right_active else "false"}" '
+            f'style="{accent_style}">',
             document,
             count=1,
         )

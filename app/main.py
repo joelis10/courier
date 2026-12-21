@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .notifications import NotificationMonitor
-from .server import App, _load_ui_prefs
+from .server import App, _default_titlebar_colors, _load_ui_prefs
 
 
 def instance_socket_path(data_dir: Path) -> Path:
@@ -167,6 +167,30 @@ MIN_WINDOW_WIDTH = 920
 MIN_WINDOW_HEIGHT = 600
 DEFAULT_WINDOW_WIDTH = 1380
 DEFAULT_WINDOW_HEIGHT = 880
+TITLEBAR_BUTTONS = ("minimize", "maximize", "close")
+
+
+def parse_decoration_layout(layout: str | None) -> tuple[list[str], list[str]]:
+    """Split a GTK decoration layout into left and right button lists."""
+    text = str(layout or "")
+    if ":" in text:
+        left_text, right_text = text.split(":", 1)
+    else:
+        left_text, right_text = "", text
+
+    def clean(part: str) -> list[str]:
+        tokens: list[str] = []
+        for token in part.split(","):
+            token = token.strip().lower()
+            if token in TITLEBAR_BUTTONS and token not in tokens:
+                tokens.append(token)
+        return tokens
+
+    left = clean(left_text)
+    right = clean(right_text)
+    if not left and not right:
+        right = ["minimize", "maximize", "close"]
+    return left, right
 
 
 def parse_window_geometry(value: Any) -> dict[str, Any] | None:
@@ -978,6 +1002,261 @@ def run_gui(
             )
         return False
 
+    overlay = Gtk.Overlay()
+    overlay.add(webview)
+    titlebar_css = Gtk.CssProvider()
+    try:
+        titlebar_css.load_from_data(
+            b"""
+            #courier-titlebar-left, #courier-titlebar-right {
+              background: transparent;
+              background-image: none;
+              border: none;
+              box-shadow: none;
+              min-height: 58px;
+              padding: 0;
+            }
+            #courier-titlebar-left button.titlebutton,
+            #courier-titlebar-right button.titlebutton {
+              margin-left: -1px;
+              margin-right: -1px;
+            }
+            #courier-titlebar-left button.titlebutton:hover,
+            #courier-titlebar-right button.titlebutton:hover,
+            #courier-titlebar-left button.titlebutton:active,
+            #courier-titlebar-right button.titlebutton:active,
+            #courier-titlebar-left button.titlebutton:checked,
+            #courier-titlebar-right button.titlebutton:checked,
+            #courier-titlebar-left button.titlebutton:focus,
+            #courier-titlebar-right button.titlebutton:focus {
+              background-color: transparent;
+              -gtk-icon-effect: none;
+            }
+            """
+        )
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(),
+            titlebar_css,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+    except Exception as exc:
+        app.log(f"native titlebar style failed: {exc!r}")
+
+    titlebar_bg_css = Gtk.CssProvider()
+    try:
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(),
+            titlebar_bg_css,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        )
+    except Exception as exc:
+        app.log(f"native titlebar background style failed: {exc!r}")
+
+    csd_titlebar = Gtk.Box()
+    csd_titlebar.set_size_request(-1, 0)
+    csd_titlebar.set_no_show_all(True)
+    titlebar_state: dict[str, Any] = {
+        "left": None,
+        "right": None,
+        "colors": {},
+    }
+
+    def titlebar_fade_color(value: str) -> str:
+        match = re.match(r"^rgba?\(([^)]+)\)$", value.strip(), re.I)
+        if match:
+            parts = [part.strip() for part in match.group(1).split(",")]
+            if len(parts) >= 3:
+                return f"rgba({parts[0]}, {parts[1]}, {parts[2]}, 0)"
+        return "rgba(255, 255, 255, 0)"
+
+    def titlebar_color_css(colors: dict[str, Any]) -> str:
+        rules: list[str] = []
+        for side, selector in (
+            ("left", "#courier-titlebar-left"),
+            ("right", "#courier-titlebar-right"),
+        ):
+            spec = colors.get(side)
+            if not isinstance(spec, dict):
+                continue
+            base = str(spec.get("base") or "transparent")
+            gradient = str(spec.get("gradient") or "none")
+            hi = str(spec.get("hi") or base)
+            highlight = str(spec.get("highlight") or "rgba(0, 0, 0, 0)")
+            border = str(spec.get("border") or "rgba(0, 0, 0, 0)")
+            fade = titlebar_fade_color(hi)
+            if gradient == "topbar":
+                image = (
+                    "linear-gradient(to bottom, "
+                    f"{hi}, {fade} 65%)"
+                )
+            elif gradient == "sidebar":
+                image = (
+                    "linear-gradient(to bottom, "
+                    f"{hi} 0px, {fade} 180px)"
+                )
+            else:
+                image = "none"
+            rules.append(
+                f"""
+                {selector} {{
+                  background-color: {base};
+                  background-image: {image};
+                  box-shadow: inset 0 1px 0 {highlight},
+                    inset 0 -1px 0 {border};
+                  border: none;
+                }}
+                """
+            )
+        return "\n".join(rules)
+
+    def apply_titlebar_colors(colors: dict[str, Any] | None = None) -> dict[str, Any]:
+        current = titlebar_state.get("colors")
+        if not isinstance(current, dict):
+            current = {}
+            titlebar_state["colors"] = current
+        if isinstance(colors, dict):
+            for side in ("left", "right"):
+                spec = colors.get(side)
+                if isinstance(spec, dict):
+                    current[side] = dict(spec)
+        css = titlebar_color_css(current)
+        try:
+            titlebar_bg_css.load_from_data(css.encode("utf-8"))
+        except Exception as exc:
+            app.log(f"native titlebar colors style failed: {exc!r}")
+        return {key: dict(value) for key, value in current.items() if isinstance(value, dict)}
+
+    def destroy_titlebar_bars() -> None:
+        for key in ("left", "right"):
+            bar = titlebar_state.get(key)
+            if bar is not None:
+                try:
+                    overlay.remove(bar)
+                except Exception:
+                    pass
+                try:
+                    bar.destroy()
+                except Exception:
+                    pass
+                titlebar_state[key] = None
+
+    def read_decoration_layout() -> str:
+        try:
+            settings = Gtk.Settings.get_default()
+            if settings is not None:
+                return str(
+                    settings.get_property("gtk-decoration-layout") or ""
+                )
+        except Exception:
+            pass
+        return ""
+
+    def make_titlebar_bar(
+        name: str, tokens: list[str], align: Gtk.Align
+    ):
+        if not tokens:
+            return None
+        bar = Gtk.HeaderBar()
+        bar.set_name(name)
+        bar.set_show_close_button(True)
+        bar.set_has_subtitle(False)
+        title = Gtk.Label()
+        title.set_text("")
+        bar.set_custom_title(title)
+        if align == Gtk.Align.START:
+            bar.set_decoration_layout(",".join(tokens) + ":")
+        else:
+            bar.set_decoration_layout(":" + ",".join(tokens))
+        bar.set_halign(align)
+        bar.set_valign(Gtk.Align.START)
+        if align == Gtk.Align.START:
+            bar.set_margin_start(4)
+        else:
+            bar.set_margin_end(4)
+        overlay.add_overlay(bar)
+        try:
+            bar.show_all()
+        except Exception:
+            pass
+        return bar
+
+    def titlebar_bar_width(bar) -> int:
+        if bar is None:
+            return 0
+        try:
+            minimum, natural = bar.get_preferred_width()
+            width = max(int(minimum or 0), int(natural or 0))
+            if width > 0:
+                # The bar has no horizontal padding; keep the same web-side
+                # inset it reserved when its outer 4px padding was part of it.
+                return width + 8
+        except Exception:
+            pass
+        try:
+            alloc = bar.get_allocation()
+            if alloc.width > 0:
+                return int(alloc.width)
+        except Exception:
+            pass
+        return 0
+
+    def apply_native_titlebar(enabled: bool) -> dict[str, Any]:
+        destroy_titlebar_bars()
+        if not enabled:
+            try:
+                window.set_titlebar(None)
+            except Exception:
+                pass
+            try:
+                window.set_decorated(True)
+            except Exception:
+                pass
+            info = {
+                "available": True,
+                "active": False,
+                "left": [],
+                "right": [],
+                "left_inset": 0,
+                "right_inset": 0,
+            }
+            app.window_chrome = info
+            return dict(info)
+        left_tokens, right_tokens = parse_decoration_layout(
+            read_decoration_layout()
+        )
+        try:
+            window.set_decorated(True)
+            window.set_titlebar(csd_titlebar)
+        except Exception as exc:
+            app.log(f"native titlebar setup failed: {exc!r}")
+        left_bar = make_titlebar_bar(
+            "courier-titlebar-left", left_tokens, Gtk.Align.START
+        )
+        right_bar = make_titlebar_bar(
+            "courier-titlebar-right", right_tokens, Gtk.Align.END
+        )
+        titlebar_state["left"] = left_bar
+        titlebar_state["right"] = right_bar
+        if not isinstance(titlebar_state.get("colors"), dict) or not titlebar_state["colors"]:
+            try:
+                prefs = _load_ui_prefs(app.store)
+                titlebar_state["colors"] = _default_titlebar_colors(
+                    str(prefs.get("theme") or "fog")
+                )
+            except Exception:
+                pass
+        apply_titlebar_colors()
+        info = {
+            "available": True,
+            "active": True,
+            "left": list(left_tokens),
+            "right": list(right_tokens),
+            "left_inset": titlebar_bar_width(left_bar),
+            "right_inset": titlebar_bar_width(right_bar),
+        }
+        app.window_chrome = info
+        return dict(info)
+
     webview.connect("run-file-chooser", on_file_chooser)
     webview.connect("create", on_create)
     webview.connect("decide-policy", on_decide_policy)
@@ -986,7 +1265,16 @@ def run_gui(
     except Exception as exc:
         print(f"Could not attach download handler: {exc}", file=sys.stderr)
     webview.connect("load-failed", on_load_failed)
-    window.add(webview)
+    window.add(overlay)
+    try:
+        initial_prefs = _load_ui_prefs(app.store)
+        titlebar_state["colors"] = _default_titlebar_colors(
+            str(initial_prefs.get("theme") or "fog")
+        )
+        apply_titlebar_colors()
+        apply_native_titlebar(bool(initial_prefs.get("nativeTitleBar")))
+    except Exception as exc:
+        app.log(f"native titlebar init failed: {exc!r}")
     webview.load_uri(url)
 
     quitting = False
@@ -1032,6 +1320,175 @@ def run_gui(
             return int(Gdk.CURRENT_TIME)
         except Exception:
             return 0
+
+    def begin_window_move(
+        screen_x: Any = None,
+        screen_y: Any = None,
+        client_x: Any = None,
+        client_y: Any = None,
+    ) -> bool:
+        def run() -> bool:
+            try:
+                x = screen_x
+                y = screen_y
+                if not (
+                    isinstance(x, (int, float))
+                    and isinstance(y, (int, float))
+                    and math.isfinite(x)
+                    and math.isfinite(y)
+                    and -100000 < x < 100000
+                    and -100000 < y < 100000
+                ):
+                    pos_x, pos_y = window.get_position()
+                    x = pos_x + (
+                        float(client_x)
+                        if isinstance(client_x, (int, float))
+                        else 0
+                    )
+                    y = pos_y + (
+                        float(client_y)
+                        if isinstance(client_y, (int, float))
+                        else 0
+                    )
+                window.begin_move_drag(
+                    1, int(x), int(y), activation_timestamp()
+                )
+            except Exception as exc:
+                app.log(f"window move failed: {exc!r}")
+            return False
+
+        GLib.idle_add(run)
+        return True
+
+    def handle_window_action(action: str) -> bool:
+        def run() -> bool:
+            try:
+                if action == "toggle_maximize":
+                    if window.is_maximized():
+                        window.unmaximize()
+                    else:
+                        window.maximize()
+                elif action == "maximize":
+                    window.maximize()
+                elif action == "minimize":
+                    window.iconify()
+                elif action == "close":
+                    window.close()
+            except Exception as exc:
+                app.log(f"window action {action} failed: {exc!r}")
+            return False
+
+        GLib.idle_add(run)
+        return True
+
+    def apply_window_chrome_threadsafe(enabled: bool) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        done = threading.Event()
+
+        def run() -> bool:
+            try:
+                result["chrome"] = apply_native_titlebar(bool(enabled))
+            except Exception as exc:
+                app.log(f"native titlebar update failed: {exc!r}")
+                result["chrome"] = app.window_chrome_info()
+            finally:
+                done.set()
+            return False
+
+        GLib.idle_add(run)
+        if not done.wait(timeout=5):
+            app.log("native titlebar update timed out")
+        return result.get("chrome") or app.window_chrome_info()
+
+    app.begin_window_move = begin_window_move
+    app.window_action = handle_window_action
+    app.apply_window_chrome = apply_window_chrome_threadsafe
+
+    def apply_titlebar_colors_threadsafe(colors: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        done = threading.Event()
+
+        def run() -> bool:
+            try:
+                result["colors"] = apply_titlebar_colors(colors)
+            except Exception as exc:
+                app.log(f"native titlebar colors update failed: {exc!r}")
+            finally:
+                done.set()
+            return False
+
+        GLib.idle_add(run)
+        if not done.wait(timeout=5):
+            app.log("native titlebar colors update timed out")
+        return result.get("colors") or dict(titlebar_state.get("colors") or {})
+
+    app.apply_titlebar_colors = apply_titlebar_colors_threadsafe
+
+    def get_window_debug_info() -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        done = threading.Event()
+
+        def run() -> bool:
+            try:
+                screen = Gdk.Screen.get_default()
+                gtk_settings = Gtk.Settings.get_default()
+                try:
+                    gtk_theme = str(
+                        gtk_settings.get_property("gtk-theme-name") or ""
+                    ) if gtk_settings is not None else ""
+                except Exception:
+                    gtk_theme = ""
+                width, height = window.get_size()
+                pos_x, pos_y = window.get_position()
+                visual = window.get_visual()
+                bars: dict[str, Any] = {}
+                for key in ("left", "right"):
+                    bar = titlebar_state.get(key)
+                    if bar is None:
+                        bars[key] = None
+                        continue
+                    try:
+                        alloc = bar.get_allocation()
+                        bars[key] = {
+                            "allocation": [
+                                int(alloc.x),
+                                int(alloc.y),
+                                int(alloc.width),
+                                int(alloc.height),
+                            ],
+                            "inset": titlebar_bar_width(bar),
+                        }
+                    except Exception:
+                        bars[key] = None
+                result.update(
+                    {
+                        "gtk_theme": gtk_theme,
+                        "decoration_layout": read_decoration_layout(),
+                        "scale_factor": int(window.get_scale_factor() or 1),
+                        "visual_depth": int(visual.get_depth()) if visual else 0,
+                        "composited": bool(screen.is_composited())
+                        if screen is not None
+                        else False,
+                        "window_visible": bool(window.get_visible()),
+                        "window_maximized": bool(window.is_maximized()),
+                        "window_decorated": bool(window.get_decorated()),
+                        "window_size": [int(width), int(height)],
+                        "window_position": [int(pos_x), int(pos_y)],
+                        "bars": bars,
+                    }
+                )
+            except Exception as exc:
+                result["error"] = repr(exc)
+            finally:
+                done.set()
+            return False
+
+        GLib.idle_add(run)
+        if not done.wait(timeout=5):
+            return {"error": "GTK debug query timed out"}
+        return result
+
+    app.get_window_debug = get_window_debug_info
 
     def capture_window_geometry() -> None:
         if window_geometry.get("pending_restore"):

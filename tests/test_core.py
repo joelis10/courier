@@ -16,11 +16,12 @@ from unittest import mock
 
 from app.ai import _strip_thinking, clean_email_body
 from app.notifications import NotificationMonitor
-from app.server import ApiHandler, _clean_ui_prefs, _outgoing_name
+from app.server import ApiError, ApiHandler, _clean_ui_prefs, _outgoing_name
 from app.main import (
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
     SingleInstance,
+    parse_decoration_layout,
     parse_window_geometry,
     resolve_window_geometry,
 )
@@ -1688,6 +1689,16 @@ class UIPrefsTests(unittest.TestCase):
             "default",
         )
 
+    def test_native_title_bar_preference_default_and_validation(self):
+        prefs = _clean_ui_prefs({})
+        self.assertFalse(prefs["nativeTitleBar"])
+        self.assertTrue(
+            _clean_ui_prefs({"nativeTitleBar": True})["nativeTitleBar"]
+        )
+        self.assertFalse(
+            _clean_ui_prefs({"nativeTitleBar": "yes"})["nativeTitleBar"]
+        )
+
     def test_snippet_preferences_default_and_validate(self):
         self.assertEqual(_clean_ui_prefs({})["snippets"], {"github": True})
         self.assertFalse(_clean_ui_prefs({})["snippetsCollapsed"])
@@ -2181,6 +2192,73 @@ class NotificationTests(unittest.TestCase):
         monitor._tick()
         self.assertEqual(sent[0][0], "2+ new notifications")
         self.assertFalse(monitor.startup)
+
+
+class NativeTitleBarTests(unittest.TestCase):
+    def test_parse_decoration_layout_supports_left_and_right_buttons(self):
+        self.assertEqual(
+            parse_decoration_layout(":minimize,maximize,close"),
+            ([], ["minimize", "maximize", "close"]),
+        )
+        self.assertEqual(
+            parse_decoration_layout("close,minimize,maximize:"),
+            (["close", "minimize", "maximize"], []),
+        )
+        self.assertEqual(
+            parse_decoration_layout("menu:minimize,maximize,close"),
+            ([], ["minimize", "maximize", "close"]),
+        )
+        self.assertEqual(
+            parse_decoration_layout("close:minimize,maximize"),
+            (["close"], ["minimize", "maximize"]),
+        )
+        self.assertEqual(
+            parse_decoration_layout(""),
+            ([], ["minimize", "maximize", "close"]),
+        )
+        self.assertEqual(
+            parse_decoration_layout("spacer,close:icon,minimize"),
+            (["close"], ["minimize"]),
+        )
+
+    def test_window_endpoints_use_desktop_callbacks(self):
+        calls = []
+
+        def move(*args):
+            calls.append(("move", args))
+            return True
+
+        def action(name):
+            calls.append(("action", name))
+            return True
+
+        app = SimpleNamespace(
+            begin_window_move=move, window_action=action
+        )
+        handler = object.__new__(ApiHandler)
+        handler.server = SimpleNamespace(app=app)
+        sent = []
+        handler._send_json = sent.append
+        handler._window_drag(
+            {
+                "screen_x": 10,
+                "screen_y": 20,
+                "client_x": 3,
+                "client_y": 4,
+            }
+        )
+        self.assertEqual(
+            calls[0], ("move", (10.0, 20.0, 3.0, 4.0))
+        )
+        self.assertEqual(sent[-1], {"started": True})
+        handler._window_action({"action": "toggle_maximize"})
+        self.assertEqual(calls[-1], ("action", "toggle_maximize"))
+        self.assertEqual(sent[-1], {"ok": True})
+        with self.assertRaises(ApiError):
+            handler._window_action({"action": "explode"})
+        app.begin_window_move = None
+        with self.assertRaises(ApiError):
+            handler._window_drag({})
 
 
 class MainWindowGeometryTests(unittest.TestCase):

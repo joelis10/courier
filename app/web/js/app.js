@@ -159,6 +159,7 @@ const DEFAULT_PREFS = {
   closeBehavior: "tray",
   minimizeBehavior: "default",
   loginStartup: "off",
+  nativeTitleBar: false,
   notifyEnabled: true,
   notifyArchived: false,
   notifySound: "soft-knock",
@@ -201,6 +202,14 @@ const state = {
   },
   settings: {},
   version: "",
+  windowChrome: {
+    available: false,
+    active: false,
+    left: [],
+    right: [],
+    left_inset: 0,
+    right_inset: 0,
+  },
   signatures: {},
   updateChecking: false,
   updateResult: null,
@@ -479,6 +488,7 @@ function applyTheme(theme, accent) {
     ? mixHex(accentValue, "#ffffff", 0.4)
     : mixHex(accentValue, "#000000", 0.22);
   document.documentElement.style.setProperty("--accent-ink", ink);
+  scheduleTitlebarColors();
 }
 
 function savePrefs() {
@@ -486,14 +496,184 @@ function savePrefs() {
   if (state.prefsTimer) clearTimeout(state.prefsTimer);
   state.prefsTimer = setTimeout(async () => {
     try {
-      await api("/api/prefs", {
+      const data = await api("/api/prefs", {
         method: "POST",
         body: { prefs: state.prefs },
       });
+      if (data && data.window_chrome) {
+        const next = data.window_chrome;
+        if (JSON.stringify(next) !== JSON.stringify(state.windowChrome)) {
+          state.windowChrome = next;
+          applyWindowChrome();
+        }
+      }
     } catch (error) {
       console.warn("Could not save settings", error);
     }
   }, 150);
+}
+
+function applyWindowChrome() {
+  const info = state.windowChrome || {};
+  const active = Boolean(
+    state.prefs.nativeTitleBar &&
+      info.available &&
+      info.active
+  );
+  const root = document.documentElement;
+  root.dataset.nativeTitlebar = active ? "true" : "false";
+  const left = active && Array.isArray(info.left) && info.left.length > 0;
+  const right = active && Array.isArray(info.right) && info.right.length > 0;
+  root.dataset.titlebarLeft = left ? "true" : "false";
+  root.dataset.titlebarRight = right ? "true" : "false";
+  root.style.setProperty(
+    "--titlebar-left-inset",
+    `${active ? Number(info.left_inset) || 0 : 0}px`
+  );
+  root.style.setProperty(
+    "--titlebar-right-inset",
+    `${active ? Number(info.right_inset) || 0 : 0}px`
+  );
+  scheduleTitlebarColors();
+}
+
+let titlebarColorsTimer = null;
+let lastTitlebarColorsKey = "";
+
+function resolvedCssColor(value, fallback = "rgba(0, 0, 0, 0)") {
+  const probe = document.createElement("span");
+  probe.style.display = "none";
+  probe.style.color = value || fallback;
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}
+
+function titlebarVarColor(name) {
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  return resolvedCssColor(value, "rgba(0, 0, 0, 0)");
+}
+
+function titlebarColorOpaque(color) {
+  const match = String(color || "").match(/^rgba?\(([^)]+)\)$/i);
+  if (!match) return Boolean(color && color !== "transparent");
+  const parts = match[1].split(",").map((part) => parseFloat(part));
+  if (parts.length < 4) return true;
+  return Number.isFinite(parts[3]) ? parts[3] > 0.01 : true;
+}
+
+function titlebarBackgroundSpec(side) {
+  const info = state.windowChrome || {};
+  if (!(state.prefs.nativeTitleBar && info.available && info.active)) {
+    return null;
+  }
+  const tokens = side === "left" ? info.left : info.right;
+  if (!Array.isArray(tokens) || !tokens.length) return null;
+  const inset =
+    side === "left"
+      ? Number(info.left_inset) || 0
+      : Number(info.right_inset) || 0;
+  if (inset <= 0) return null;
+  const x =
+    side === "left"
+      ? Math.max(1, Math.min(window.innerWidth - 1, inset / 2))
+      : Math.max(1, window.innerWidth - Math.max(1, inset / 2));
+  const target = document.elementFromPoint(x, 29);
+  if (!target) return null;
+  const topbar = target.closest?.(".topbar");
+  if (topbar && getComputedStyle(topbar).display !== "none") {
+    return {
+      base: getComputedStyle(topbar).backgroundColor,
+      gradient: "topbar",
+      hi: titlebarVarColor("--chrome-hi"),
+      highlight: titlebarVarColor("--highlight"),
+      border: titlebarVarColor("--border"),
+    };
+  }
+  const sidebar = target.closest?.(".sidebar");
+  if (
+    side === "left" &&
+    sidebar &&
+    getComputedStyle(sidebar).display !== "none"
+  ) {
+    return {
+      base: getComputedStyle(sidebar).backgroundColor,
+      gradient: "sidebar",
+      hi: titlebarVarColor("--chrome-hi"),
+      highlight: titlebarVarColor("--highlight"),
+      border: titlebarVarColor("--hairline"),
+    };
+  }
+  let node = target;
+  let base = null;
+  while (node && node.nodeType === 1) {
+    const color = getComputedStyle(node).backgroundColor;
+    if (titlebarColorOpaque(color)) {
+      base = color;
+      break;
+    }
+    node = node.parentElement;
+  }
+  if (!base) base = titlebarVarColor(side === "left" ? "--sidebar" : "--chrome");
+  return {
+    base,
+    gradient: "none",
+    hi: base,
+    highlight: "rgba(0, 0, 0, 0)",
+    border: "rgba(0, 0, 0, 0)",
+  };
+}
+
+function scheduleTitlebarColors() {
+  if (!state.token) return;
+  if (titlebarColorsTimer) clearTimeout(titlebarColorsTimer);
+  titlebarColorsTimer = setTimeout(() => {
+    titlebarColorsTimer = null;
+    requestAnimationFrame(async () => {
+      const info = state.windowChrome || {};
+      if (!(state.prefs.nativeTitleBar && info.available && info.active)) {
+        return;
+      }
+      const left = titlebarBackgroundSpec("left");
+      const right = titlebarBackgroundSpec("right");
+      if (!left && !right) return;
+      const payload = { left, right };
+      const key = JSON.stringify(payload);
+      if (key === lastTitlebarColorsKey) return;
+      lastTitlebarColorsKey = key;
+      try {
+        await api("/api/window/colors", { method: "POST", body: payload });
+      } catch (error) {
+        lastTitlebarColorsKey = "";
+        console.warn("Could not update title bar colors", error);
+      }
+    });
+  }, 60);
+}
+
+function observeTitlebarColors() {
+  const app = $("#app");
+  const observer = new MutationObserver(scheduleTitlebarColors);
+  if (app) {
+    observer.observe(app, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+  }
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: [
+      "data-theme",
+      "data-native-titlebar",
+      "data-titlebar-left",
+      "data-titlebar-right",
+      "style",
+    ],
+  });
+  window.addEventListener("resize", scheduleTitlebarColors);
 }
 
 function applyPanelWidths() {
@@ -537,6 +717,7 @@ function applyPrefs(persist = true) {
     ? state.prefs.contentWidth
     : "wide";
   document.documentElement.dataset.contentWidth = width;
+  applyWindowChrome();
   applyPanelWidths();
   if (persist) savePrefs();
 }
@@ -1812,6 +1993,7 @@ function updateReaderPane() {
   app.classList.toggle("layout-reading", state.prefs.layout === "reading");
   app.classList.toggle("sidebar-collapsed", Boolean(state.prefs.sidebarCollapsed));
   autoGrowRecipientFields();
+  scheduleTitlebarColors();
 }
 
 function updateReaderToolbar() {
@@ -7872,6 +8054,18 @@ function renderSettings() {
       <h2>Window</h2>
       <div class="settings-group">
         <div class="pref-row">
+          <div class="pref-row-label">
+            Native title bar
+            <div class="pref-row-hint">Use your desktop's window buttons in Courier's top bar instead of a separate system title bar. Use Copy debug to include window and desktop details in a bug report.</div>
+          </div>
+          <div class="pref-row-actions">
+            <button type="button" class="btn" data-action="copy-titlebar-debug" title="Copy window, desktop, theme, and title bar details">Copy debug</button>
+            <label class="switch"><input type="checkbox" data-pref="nativeTitleBar" aria-label="Native title bar" ${
+              state.prefs.nativeTitleBar ? "checked" : ""
+            }><span class="switch-track"><span class="switch-knob"></span></span></label>
+          </div>
+        </div>
+        <div class="pref-row">
           <div class="pref-row-label">When minimised</div>
           ${choiceGroup("minimize-behavior", "behavior", state.prefs.minimizeBehavior || "default", [
             { value: "default", label: "Normal" },
@@ -8387,6 +8581,9 @@ async function refreshState(options = {}) {
   state.sync = data.sync || state.sync;
   state.settings = data.settings || state.settings;
   state.version = data.version || state.version;
+  if (data.window_chrome && typeof data.window_chrome === "object") {
+    state.windowChrome = data.window_chrome;
+  }
   if (!state.prefsLoaded && data.prefs && typeof data.prefs === "object") {
     state.prefs = Object.assign({}, DEFAULT_PREFS, data.prefs);
     state.prefs.snippets = normalizeSnippetPrefs(data.prefs.snippets);
@@ -8395,6 +8592,7 @@ async function refreshState(options = {}) {
     scheduleUpdateCheck();
   }
   state.oauthPending = Boolean(data.oauth_pending);
+  applyWindowChrome();
   const accountSig = state.accounts
     .map((account) => `${account.id}:${account.email}:${account.color}`)
     .join("|");
@@ -12496,6 +12694,9 @@ async function handleAction(element, event) {
     case "settings-section":
       scrollSettingsSection(element.dataset.section || "");
       return;
+    case "copy-titlebar-debug":
+      await copyTitlebarDebug();
+      return;
     case "snippets-open":
       openSnippetsModal();
       return;
@@ -13247,7 +13448,122 @@ async function handleAction(element, event) {
       return;
   }
 }
+function nativeTitlebarActive() {
+  const info = state.windowChrome || {};
+  return Boolean(
+    state.prefs.nativeTitleBar && info.available && info.active
+  );
+}
+
+async function copyTitlebarDebug() {
+  let remote = {};
+  try {
+    remote = await api("/api/window/debug");
+  } catch (error) {
+    remote = { error: error.message || String(error) };
+  }
+  const info = state.windowChrome || {};
+  const root = document.documentElement;
+  const computed = getComputedStyle(root);
+  const payload = {
+    ...remote,
+    browser: {
+      user_agent: navigator.userAgent,
+      platform: navigator.platform,
+      device_pixel_ratio: window.devicePixelRatio,
+      inner_size: [window.innerWidth, window.innerHeight],
+    },
+    page: {
+      nativeTitleBar: Boolean(state.prefs.nativeTitleBar),
+      theme: state.prefs.theme,
+      accent: state.prefs.accent,
+      layout: state.prefs.layout,
+      sidebarCollapsed: Boolean(state.prefs.sidebarCollapsed),
+      settingsOpen: Boolean(state.settingsOpen),
+      focusEmail: Boolean(state.focusEmail),
+      appClasses: $("#app")?.className || "",
+      windowChrome: info,
+      titlebarLeft: root.dataset.titlebarLeft === "true",
+      titlebarRight: root.dataset.titlebarRight === "true",
+      leftInset: computed.getPropertyValue("--titlebar-left-inset").trim(),
+      rightInset: computed.getPropertyValue("--titlebar-right-inset").trim(),
+      leftBackground: titlebarBackgroundSpec("left"),
+      rightBackground: titlebarBackgroundSpec("right"),
+    },
+  };
+  const copied = await copyText(JSON.stringify(payload, null, 2));
+  toast(
+    copied ? "Copied title bar debug info" : "Could not copy title bar debug info",
+    !copied
+  );
+}
+
+function isNativeTitlebarDragTarget(target) {
+  if (!nativeTitlebarActive() || !target?.closest) return false;
+  if (
+    target.closest(
+      "button, a, input, textarea, select, label, .search-well, .segmented, .topbar-actions, .modal-sheet, #modal-root, #menu-root"
+    )
+  ) {
+    return false;
+  }
+  return Boolean(target.closest(".sidebar-head, .topbar"));
+}
+
+async function moveNativeWindow(event) {
+  try {
+    await api("/api/window/drag", {
+      method: "POST",
+      body: {
+        screen_x: Number(event.screenX) || 0,
+        screen_y: Number(event.screenY) || 0,
+        client_x: Number(event.clientX) || 0,
+        client_y: Number(event.clientY) || 0,
+      },
+    });
+  } catch (error) {
+    /* Window dragging is only available in the desktop window. */
+  }
+}
+
+async function nativeWindowAction(action) {
+  try {
+    await api("/api/window/action", {
+      method: "POST",
+      body: { action },
+    });
+  } catch (error) {
+    /* Window actions are only available in the desktop window. */
+  }
+}
+
 function bindEvents() {
+
+  let nativeTitlebarClick = null;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button !== 0) return;
+      if (!isNativeTitlebarDragTarget(event.target)) return;
+      event.preventDefault();
+      const now = performance.now();
+      const last = nativeTitlebarClick;
+      const doubleClick = Boolean(
+        last &&
+          now - last.time <= 350 &&
+          Math.hypot(event.clientX - last.x, event.clientY - last.y) <= 8
+      );
+      nativeTitlebarClick = doubleClick
+        ? null
+        : { time: now, x: event.clientX, y: event.clientY };
+      if (doubleClick || event.detail >= 2) {
+        void nativeWindowAction("toggle_maximize");
+        return;
+      }
+      void moveNativeWindow(event);
+    },
+    true
+  );
   let panelResize = null;
 
   const finishPanelResize = () => {
@@ -14430,7 +14746,10 @@ async function init() {
     return;
   }
   hydrateIcons();
+  observeTitlebarColors();
   $("#brand-mark").innerHTML = brandMark(22);
+  const topbarBrandMark = $("#topbar-brand-mark");
+  if (topbarBrandMark) topbarBrandMark.innerHTML = brandMark(22);
   bindEvents();
   try {
     await refreshState({ quiet: true });

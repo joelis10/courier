@@ -899,6 +899,65 @@ a {
   padding: 7px 8px 10px;
 }
 
+/* Native title bar ---------------------------------------------------------- */
+
+html[data-native-titlebar="true"] .sidebar-head,
+html[data-native-titlebar="true"] .topbar {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-native-titlebar="true"] .search-well {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.topbar-brand {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .app:not(.settings-open):not(.email-focus) .topbar-brand {
+  display: flex;
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .app:not(.settings-open):not(.email-focus) .sidebar-head .brand {
+  display: none;
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .app:not(.settings-open):not(.email-focus) .sidebar-head {
+  justify-content: flex-end;
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .sidebar-head {
+  padding-left: calc(var(--titlebar-left-inset, 0px) + 8px);
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .app.sidebar-collapsed .sidebar {
+  width: calc(var(--titlebar-left-inset, 0px) + 44px);
+  flex-basis: calc(var(--titlebar-left-inset, 0px) + 44px);
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .app.sidebar-collapsed .sidebar-head {
+  justify-content: flex-end;
+  padding: 0 8px 0 0;
+}
+
+html[data-native-titlebar="true"][data-titlebar-right="true"] .topbar {
+  padding-right: calc(var(--titlebar-right-inset, 0px) + 8px);
+}
+
+html[data-native-titlebar="true"][data-titlebar-left="true"] .app.email-focus .reader-toolbar {
+  padding-left: calc(var(--titlebar-left-inset, 0px) + 14px);
+}
+
+html[data-native-titlebar="true"][data-titlebar-right="true"] .app.email-focus .reader-toolbar {
+  padding-right: calc(var(--titlebar-right-inset, 0px) + 14px);
+}
+
 /* Workspace ----------------------------------------------------------------- */
 
 .workspace {
@@ -5150,6 +5209,13 @@ body.composer-image-resizing {
   margin-top: 2px;
   color: var(--muted);
   font-size: 11px;
+}
+
+.pref-row-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .switch {

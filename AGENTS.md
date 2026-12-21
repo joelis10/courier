@@ -916,6 +916,34 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   (off/minimized/foreground) live in `ui_prefs`. The GUI reads them fresh on each close or
   minimize event. Close/minimize to tray are disabled if the status icon could not be
   created, so the window cannot disappear without a tray entry.
+- The optional **Native title bar** (`nativeTitleBar` in `ui_prefs`, Settings → Window)
+  uses a hidden zero-height CSD titlebar (`set_titlebar`) plus overlay `Gtk.HeaderBar`
+  controls positioned at the window edges from GTK's `gtk-decoration-layout` via
+  `parse_decoration_layout`. The controls are the desktop's native GTK theme buttons;
+  Courier adjusts the titlebutton side margins (`-1px`, matching the measured Windows
+  95/Chicago95 titlebar spacing) and suppresses the theme's hover/active/checked/focus
+  background and icon highlight rather than drawing its own icons. The overlay bars paint
+  an opaque background matching the page beneath them (`--chrome`/topbar gradient for the
+  right bar, `--sidebar`/sidebar gradient for the left bar, or the solid reader/settings
+  background in other views) rather than using transparency over the WebKit child window,
+  which otherwise leaves stale X11 pixels during resizes. JS measures the element under
+  each bar and posts validated colors to `/api/window/colors`; the server also seeds
+  defaults from the saved theme. Bars use outer GTK margins instead of horizontal CSS
+  padding so no unpainted strip sits inside the bar window. `/api/state` and `/api/prefs`
+  return `window_chrome` (`available`, `active`, `left`/`right` button lists, `left_inset`,
+  `right_inset`); the page injects the same data attributes on `<html>` for first paint.
+  Settings → Window has a **Copy debug** button before the Native title bar switch; it
+  fetches `GET /api/window/debug` (OS/desktop/session, GTK theme and decoration layout,
+  scale, compositing, visual depth, window/bar geometry, chrome and titlebar colours) and
+  adds browser/page geometry before copying JSON to the clipboard for issue reports.
+  CSS uses `--titlebar-left-inset`/`--titlebar-right-inset`: left controls push the
+  sidebar header and move the Courier brand into `.topbar-brand` outside the sidebar
+  (while Settings still keeps it in the sidebar), and right controls push the topbar
+  actions inward. A collapsed rail with left controls widens to fit the controls and
+  sidebar toggle. Header drag regions post `/api/window/drag` to GTK
+  `begin_move_drag`; double-click uses `/api/window/action` to toggle maximize; CSD
+  supplies the window resize frame. Server-only mode reports `window_chrome.available`
+  false.
 - The GUI writes/removes `~/.config/autostart/courier.desktop` when `loginStartup` changes,
   polling prefs every 2 seconds and again on quit. Demo mode and custom `COURIER_DATA_DIR`
   skip autostart changes. `--minimized` starts with only the tray visible; foreground

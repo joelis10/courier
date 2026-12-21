@@ -221,6 +221,12 @@ starting a second copy, even when the window was hidden or minimized.
 **Settings → Window** controls what happens when the window is minimised or closed, and
 whether Courier starts at login:
 
+- Use the optional **Native title bar** to place your desktop's window buttons directly in
+  Courier's top bar instead of a separate system title bar. It follows the desktop's
+  left/right button layout: controls on the left move the Courier brand into the topbar
+  outside the sidebar, while controls on the right shift the layout and refresh buttons
+  inward. **Copy debug** next to the toggle copies desktop, theme, and title bar details
+  for a GitHub issue report.
 - Minimise normally, or hide to the tray.
 - Close to quit, or keep running in the tray.
 - At login, do not start, start minimised in the tray, or start with the window open.
