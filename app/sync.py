@@ -162,6 +162,12 @@ class SyncManager:
         if account["needs_reauth"]:
             raise GmailError("Google sign-in has expired. Reconnect this account.")
         profile = self.gmail.profile(account_id)
+        ensure_avatar = getattr(self.gmail, "ensure_avatar_url", None)
+        if callable(ensure_avatar):
+            try:
+                ensure_avatar(account_id)
+            except Exception as exc:
+                self.log(f"avatar {account['email']} failed: {exc}")
         latest_history = profile.get("historyId")
         account_email = account["email"]
 
@@ -292,6 +298,7 @@ class SyncManager:
         thread_ids: list[str],
         *,
         force: bool,
+        throttle: float = 0.0,
     ) -> None:
         if not thread_ids:
             return
@@ -317,6 +324,8 @@ class SyncManager:
                         self.log(f"thread {thread_id} failed: {exc.message}")
                 except Exception as exc:
                     self.log(f"thread {thread_id} failed: {exc}")
+                if throttle > 0:
+                    time.sleep(throttle)
 
     def _fetch_metadata(
         self, account_id: str, account_email: str, thread_id: str

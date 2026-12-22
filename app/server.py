@@ -29,6 +29,7 @@ from .gmail import (
     AuthError,
     GmailClient,
     GmailError,
+    is_rate_limit_error,
     label_color_payload,
     parse_message,
 )
@@ -505,6 +506,9 @@ class App:
             "username": (stored_username or "").strip() or row["email"].split("@")[0],
             "name": _outgoing_name(row),
             "color": row["color"],
+            "avatar_url": str(row["avatar_url"] or "")
+            if "avatar_url" in row.keys()
+            else "",
             "needs_reauth": bool(row["needs_reauth"]),
             "default_view_id": row["default_view_id"]
             if "default_view_id" in row.keys()
@@ -1661,26 +1665,59 @@ class ApiHandler(BaseHTTPRequestHandler):
         query = str(payload.get("q") or "").strip()
         account_filter = str(payload.get("account") or "")
         if len(query) < 2:
-            self._send_json({"threads": []})
+            self._send_json(
+                {
+                    "threads": [],
+                    "page_tokens": {},
+                    "has_more": False,
+                    "quota_limited": False,
+                    "errors": [],
+                }
+            )
             return
-        local = self.app.store.list_threads(
-            account_id=account_filter or None,
-            folder="all",
-            query=query,
-            limit=80,
-        )
-        by_key = {thread["key"]: thread for thread in local}
-        errors = []
+        raw_tokens = payload.get("page_tokens")
+        continuing = isinstance(raw_tokens, dict)
+        page_tokens = raw_tokens if continuing else {}
+        by_key: dict[str, dict[str, Any]] = {}
+        if not continuing:
+            local = self.app.store.list_threads(
+                account_id=account_filter or None,
+                folder="all",
+                query=query,
+                limit=200,
+            )
+            by_key = {thread["key"]: thread for thread in local}
+        errors: list[str] = []
+        quota_limited = False
         accounts = [
             account
             for account in self.app.store.accounts()
             if not account_filter or account["id"] == account_filter
         ]
-        for account in accounts:
+        if continuing:
+            accounts = [
+                account
+                for account in accounts
+                if isinstance(page_tokens.get(account["id"]), str)
+                and page_tokens.get(account["id"])
+            ]
+        next_tokens: dict[str, str] = {}
+        for index, account in enumerate(accounts):
+            if index:
+                time.sleep(0.15)
+            token = page_tokens.get(account["id"]) if continuing else None
             try:
-                response = self.app.gmail.list_thread_ids(account["id"], query=query, max_results=20)
+                response = self.app.gmail.list_thread_ids(
+                    account["id"],
+                    query=query,
+                    max_results=10,
+                    page_token=token,
+                )
             except GmailError as exc:
-                errors.append(f"{account['email']}: {exc.message}")
+                if is_rate_limit_error(exc):
+                    quota_limited = True
+                else:
+                    errors.append(f"{account['email']}: {exc.message}")
                 continue
             new_ids = []
             for item in response.get("threads") or []:
@@ -1695,7 +1732,11 @@ class ApiHandler(BaseHTTPRequestHandler):
             if new_ids:
                 try:
                     self.app.sync._fetch_metadata_many(
-                        account["id"], account["email"], new_ids, force=False
+                        account["id"],
+                        account["email"],
+                        new_ids,
+                        force=False,
+                        throttle=0.06,
                     )
                 except Exception as exc:
                     self.app.log(f"search metadata failed: {exc}")
@@ -1703,8 +1744,23 @@ class ApiHandler(BaseHTTPRequestHandler):
                     item = self.app.store.get_thread(account["id"], thread_id)
                     if item:
                         by_key[item["key"]] = item
-        threads = sorted(by_key.values(), key=lambda item: item["last_date"], reverse=True)[:120]
-        self._send_json({"threads": threads, "errors": errors})
+            next_page = response.get("nextPageToken")
+            if isinstance(next_page, str) and next_page:
+                next_tokens[account["id"]] = next_page
+        threads = sorted(
+            by_key.values(),
+            key=lambda item: item["last_date"],
+            reverse=True,
+        )
+        self._send_json(
+            {
+                "threads": threads,
+                "page_tokens": next_tokens,
+                "has_more": bool(next_tokens),
+                "quota_limited": quota_limited,
+                "errors": errors,
+            }
+        )
 
     # ------------------------------------------------------------------ settings
 

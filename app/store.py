@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 FOLDERS = ("inbox", "starred", "sent", "drafts", "spam", "trash", "archive")
 FOLDER_LABELS = {
@@ -74,6 +74,7 @@ class Store:
                 username TEXT,
                 name TEXT,
                 color TEXT NOT NULL,
+                avatar_url TEXT,
                 access_token TEXT,
                 refresh_token TEXT,
                 token_expiry INTEGER DEFAULT 0,
@@ -178,6 +179,10 @@ class Store:
         if "signature_html" not in columns:
             self.conn.execute(
                 "ALTER TABLE accounts ADD COLUMN signature_html TEXT DEFAULT ''"
+            )
+        if "avatar_url" not in columns:
+            self.conn.execute(
+                "ALTER TABLE accounts ADD COLUMN avatar_url TEXT"
             )
         if "label_order_manual" not in columns:
             self.conn.execute(
@@ -376,16 +381,18 @@ class Store:
         token_expiry: int,
         scope: str,
         history_id: str | None = None,
+        avatar_url: str | None = None,
     ) -> None:
         self._write(
-            "INSERT INTO accounts(id,email,name,color,access_token,refresh_token,"
+            "INSERT INTO accounts(id,email,name,color,avatar_url,access_token,refresh_token,"
             "token_expiry,scope,history_id,last_sync,needs_reauth,created_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,0,0,?)",
+            "VALUES(?,?,?,?,?,?,?,?,?,?,0,0,?)",
             (
                 account_id,
                 email,
                 name,
                 color,
+                avatar_url,
                 access_token,
                 refresh_token,
                 int(token_expiry),
@@ -400,6 +407,7 @@ class Store:
             "name",
             "username",
             "color",
+            "avatar_url",
             "access_token",
             "refresh_token",
             "token_expiry",
@@ -667,9 +675,13 @@ class Store:
             where.append(
                 "(lower(t.subject) LIKE ? OR lower(t.snippet) LIKE ? "
                 "OR lower(t.sender_name) LIKE ? OR lower(t.sender_email) LIKE ? "
-                "OR lower(t.participants) LIKE ?)"
+                "OR lower(t.participants) LIKE ? OR EXISTS ("
+                "SELECT 1 FROM messages m "
+                "WHERE m.account_id=t.account_id AND m.thread_id=t.id AND ("
+                "lower(m.subject) LIKE ? OR lower(m.snippet) LIKE ? "
+                "OR lower(m.body_text) LIKE ? OR lower(m.body_html) LIKE ?)))"
             )
-            args.extend([needle] * 5)
+            args.extend([needle] * 9)
         sql = (
             "SELECT t.* FROM threads t WHERE "
             + " AND ".join(where)

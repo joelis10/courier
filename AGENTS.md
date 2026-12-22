@@ -3,6 +3,8 @@
 A local Gmail client for Linux. Python backend, system WebKitGTK window, no bundled
 Chromium, no Electron, no calendar.
 
+Extra local development rules live in `.dev/`.
+
 ## Run
 
 ```sh
@@ -184,8 +186,16 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - The Gmail client uses the REST API with `urllib`, not IMAP. Full sync pulls recent
   all-mail, spam, and trash thread IDs, then metadata for each in a 4-worker pool.
   Incremental sync uses Gmail history plus a recent-list safety net. Bodies are loaded
-  only when a thread is opened and are cached in SQLite. Remote search queries Gmail
-  and caches returned threads. Messages and drafts above 2 MB use the Gmail multipart
+  only when a thread is opened and are cached in SQLite. Search first shows local cached
+  matches from thread metadata plus cached message subject/snippet/body text and HTML,
+  then automatically runs a throttled Gmail search in pages (`POST /api/search` with
+  `page_tokens`; 10 results per account per page, up to 12 pages) that fetches metadata
+  and merges results live. Search metadata fetching and account pages are paced, the
+  client waits 1.4 s between pages, and quota/rate-limit replies are retried without
+  surfacing Google's quota error toast. Enter submits immediately; typing debounces
+  260 ms. While pages continue, the list shows a **Doing a more thorough search...**
+  spinner row underneath results; during pacing/quota waits it reads **Waiting a moment
+  to keep Google happy...**. Messages and drafts above 2 MB use the Gmail multipart
   upload endpoint instead of base64 JSON, which Gmail rejects around 5 MB. The MIME payload
   is capped at 34 MiB. Send and draft requests use XHR with a native timeout and upload
   progress; a send never waits for an in-flight draft save, and aborts it first. `_read_json`
@@ -399,7 +409,8 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
 - Schema v7 adds the `views` table and `accounts.default_view_id`. Schema v8 adds
   `accounts.signature_enabled` and `accounts.signature_html`. Schema v9 adds
   `labels.local_color` and `labels.icon`. Schema v10 adds `accounts.label_order_manual`
-  and `labels.position`.
+  and `labels.position`. Schema v11 adds `accounts.avatar_url` for the Google account
+  profile picture.
 - Account signatures live on the account, not in UI preferences. The account editor has a
   **Signature** toggle that reveals **Signature editor**. Its wide modal is titled
   **Signature editor for [email]**, is capped at 80vh, and explains that the signature is
@@ -796,7 +807,12 @@ compares it with the latest GitHub release tag returned by `releases/latest`.
   every account, not only expired ones, so this does not require removing the account.
   Changing the name affects only new messages: sent messages keep their original From
   header, and Gmail's
-  sendAs display name can override the raw From name. Courier has no settings scope to
+  sendAs display name can override the raw From name. The ID token/userinfo `picture`
+  claim is stored in `accounts.avatar_url`; existing accounts fetch it once per process
+  from userinfo if their scope includes `profile`. Sidebar and Settings account avatars
+  render it with a plain `<img>` (so GIF/APNG avatars animate), hiding initials once
+  loaded and removing the image on error so the existing initials remain the fallback.
+  Message-header sender avatars stay initials only. Courier has no settings scope to
   read or change sendAs, so the account editor note tells users to update Gmail's
   **Send mail as** name if the old name persists. `_outgoing_name` in `server.py` treats a
   stored name equal to the email local part as unset and falls back to the custom badge
@@ -1067,7 +1083,7 @@ Debian workflow runs only on `v*` tags and manual dispatch, not on ordinary comm
 pushes. It uses the standard Ubuntu 24.04 GitHub-hosted runner, which is free for public
 repositories. Pushing a `v*` tag attaches the built `.deb` to a GitHub Release.
 
-The 72 tests cover thread metadata extraction, plain-text fallback, inline/attachment
+The 79 tests cover thread metadata extraction, plain-text fallback, inline/attachment
 parsing, MIME construction, folder counting/archive/drafts semantics, thread label updates
 and label application/removal actions,
 account metadata, refresh intervals, user-label merging and label paging, Gmail label

@@ -696,6 +696,8 @@ a {
 }
 
 .account-avatar {
+  position: relative;
+  overflow: hidden;
   width: 23px;
   height: 23px;
   flex: none;
@@ -713,6 +715,25 @@ a {
     rgba(255, 255, 255, 0.14),
     rgba(255, 255, 255, 0) 55%
   );
+}
+
+.account-avatar-initials {
+  line-height: 1;
+  transition: opacity 80ms ease;
+}
+
+.account-avatar.has-photo .account-avatar-initials {
+  opacity: 0;
+}
+
+.account-avatar-photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .account-avatar.all {

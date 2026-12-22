@@ -34,6 +34,7 @@ from app.gmail import (
     nearest_label_color,
     parse_thread_full,
     refresh_failure,
+    safe_profile_picture,
 )
 from app.snippets import extract_snippets, github_snippet
 from app.store import Store
@@ -466,6 +467,59 @@ class SyncTests(unittest.TestCase):
         self.assertIsNotNone(manager.cached_thread("a1", "t1"))
 
 
+class SearchPagingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "search.db")
+        self.store.add_account(
+            account_id="a1",
+            email="joel@example.com",
+            name="Joel",
+            color="#3E6FA8",
+            access_token="x",
+            refresh_token="y",
+            token_expiry=0,
+            scope="s",
+        )
+        self.gmail = PagingGmail(make_thread())
+        self.sync = SyncManager(self.store, self.gmail)
+        self.app = SimpleNamespace(
+            store=self.store,
+            gmail=self.gmail,
+            sync=self.sync,
+            log=lambda message: None,
+        )
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_search_pages_through_gmail_and_returns_tokens(self):
+        handler = object.__new__(ApiHandler)
+        handler.server = SimpleNamespace(app=self.app)
+        sent = []
+        handler._send_json = sent.append
+        handler._search({"q": "launch"})
+        first = sent[-1]
+        self.assertEqual(
+            {thread["id"] for thread in first["threads"]}, {"t1", "t2"}
+        )
+        self.assertEqual(first["page_tokens"], {"a1": "page-2"})
+        self.assertTrue(first["has_more"])
+        handler._search(
+            {
+                "q": "launch",
+                "page_tokens": first["page_tokens"],
+            }
+        )
+        second = sent[-1]
+        self.assertEqual(
+            [thread["id"] for thread in second["threads"]], ["t3"]
+        )
+        self.assertEqual(second["page_tokens"], {})
+        self.assertFalse(second["has_more"])
+
+
 class MigrationTests(unittest.TestCase):
     def test_username_column_is_added_to_an_old_database(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -584,6 +638,59 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(counts["total"]["inbox"]["unread"], 1)
         self.assertEqual(counts["total"]["spam"]["unread"], 1)
         self.assertGreaterEqual(counts["total"]["archive"]["total"], 1)
+
+    def test_search_includes_cached_message_bodies(self):
+        self.store.upsert_thread(
+            {
+                "account_id": "a1",
+                "id": "body-match",
+                "subject": "Weekly update",
+                "snippet": "Nothing obvious here",
+                "last_date": 2000,
+                "message_count": 1,
+                "labels": ["INBOX"],
+                "unread": False,
+                "starred": False,
+                "has_attachment": False,
+                "participants": [],
+                "sender_name": "Joel",
+                "sender_email": "joel@example.com",
+            }
+        )
+        self.store.upsert_message(
+            {
+                "account_id": "a1",
+                "id": "m-body",
+                "thread_id": "body-match",
+                "subject": "Weekly update",
+                "from_name": "Joel",
+                "from_email": "joel@example.com",
+                "to": [],
+                "cc": [],
+                "bcc": [],
+                "date": 2000,
+                "snippet": "Nothing obvious here",
+                "body_html": "<p>Nothing obvious here</p>",
+                "body_text": "Nothing obvious here. Unique cached body phrase.",
+                "message_id": "<m-body@example.com>",
+                "refs": "",
+                "in_reply_to": "",
+                "labels": ["INBOX"],
+                "attachments": [],
+                "body_loaded": True,
+            }
+        )
+        matches = self.store.list_threads(
+            folder="all", query="unique cached body phrase"
+        )
+        self.assertEqual([thread["id"] for thread in matches], ["body-match"])
+
+    def test_account_avatar_url_persists(self):
+        self.store.update_account(
+            "a1", avatar_url="https://example.com/avatar.gif"
+        )
+        account = self.store.get_account("a1")
+        self.assertEqual(account["avatar_url"], "https://example.com/avatar.gif")
 
     def test_archived_reply_is_in_archive(self):
         self.store.upsert_thread(
@@ -1856,6 +1963,23 @@ class OutgoingNameTests(unittest.TestCase):
         self.assertEqual(
             GmailClient.profile_name({"id_token": f"e30.{payload}.sig"}),
             "Joel Smith",
+        )
+
+    def test_profile_claims_include_safe_avatar_url(self):
+        payload = base64.urlsafe_b64encode(
+            b'{"name":"Joel Smith","picture":"https://lh3.googleusercontent.com/a/test=s96-c"}'
+        ).decode("ascii").rstrip("=")
+        claims = GmailClient.profile_claims(
+            {"id_token": f"e30.{payload}.sig"}
+        )
+        self.assertEqual(claims["name"], "Joel Smith")
+        self.assertEqual(
+            claims["picture"], "https://lh3.googleusercontent.com/a/test=s96-c"
+        )
+        self.assertEqual(safe_profile_picture("javascript:alert(1)"), "")
+        self.assertEqual(
+            safe_profile_picture("https://example.com/avatar.apng"),
+            "https://example.com/avatar.apng",
         )
 
     def test_outgoing_name_does_not_use_badge_username(self):

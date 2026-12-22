@@ -214,6 +214,22 @@ class AuthError(GmailError):
     pass
 
 
+def is_rate_limit_error(error: GmailError) -> bool:
+    if getattr(error, "status", 0) == 429:
+        return True
+    message = str(getattr(error, "message", "") or error).lower()
+    return any(
+        marker in message
+        for marker in (
+            "quota",
+            "rate limit",
+            "ratelimit",
+            "too many requests",
+            "resource_exhausted",
+        )
+    )
+
+
 def _b64url_decode(data: str) -> bytes:
     pad = "=" * (-len(data) % 4)
     return base64.urlsafe_b64decode(data + pad)
@@ -306,10 +322,24 @@ def _has_attachment(payload: dict[str, Any]) -> bool:
     return False
 
 
+def safe_profile_picture(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text or len(text) > 4096:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(text)
+    except ValueError:
+        return ""
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    return text
+
+
 class GmailClient:
     def __init__(self, store: Store):
         self.store = store
         self._refresh_lock = threading.Lock()
+        self._avatar_checked: set[str] = set()
 
     # ------------------------------------------------------------------ oauth
 
@@ -381,7 +411,8 @@ class GmailClient:
             raise AuthError(f"Could not reach Google: {exc}", status=502) from exc
 
     @staticmethod
-    def profile_name(tokens: dict[str, Any]) -> str:
+    def profile_claims(tokens: dict[str, Any]) -> dict[str, str]:
+        result = {"name": "", "picture": ""}
         id_token = str(tokens.get("id_token") or "")
         if id_token:
             try:
@@ -391,9 +422,13 @@ class GmailClient:
                     claims = json.loads(
                         base64.urlsafe_b64decode(raw).decode("utf-8")
                     )
-                    name = str(claims.get("name") or "").strip()
-                    if name:
-                        return name
+                    if isinstance(claims, dict):
+                        result["name"] = str(claims.get("name") or "").strip()
+                        result["picture"] = safe_profile_picture(
+                            claims.get("picture")
+                        )
+                        if result["name"] and result["picture"]:
+                            return result
             except Exception:
                 pass
         access = str(tokens.get("access_token") or "")
@@ -408,10 +443,20 @@ class GmailClient:
                 )
                 with urllib.request.urlopen(request, timeout=20) as response:
                     data = json.loads(response.read().decode("utf-8"))
-                return str(data.get("name") or "").strip()
+                if isinstance(data, dict):
+                    if data.get("name"):
+                        result["name"] = str(data.get("name") or "").strip()
+                    if data.get("picture"):
+                        result["picture"] = safe_profile_picture(
+                            data.get("picture")
+                        )
             except Exception:
                 pass
-        return ""
+        return result
+
+    @staticmethod
+    def profile_name(tokens: dict[str, Any]) -> str:
+        return GmailClient.profile_claims(tokens).get("name", "")
 
     def connect_account(self, tokens: dict[str, Any]) -> dict[str, Any]:
         refresh = tokens.get("refresh_token") or ""
@@ -433,7 +478,9 @@ class GmailClient:
         email_address = profile.get("emailAddress") or ""
         if not email_address:
             raise AuthError("Google did not return an email address.", status=400)
-        display_name = self.profile_name(tokens)
+        claims = self.profile_claims(tokens)
+        display_name = claims.get("name", "")
+        avatar_url = claims.get("picture", "")
         existing = self.store.get_account_by_email(email_address)
         account_id = existing["id"] if existing else uuid.uuid4().hex
         scope = tokens.get("scope") or " ".join(SCOPES)
@@ -445,6 +492,8 @@ class GmailClient:
                 "scope": scope,
                 "needs_reauth": 0,
             }
+            if avatar_url:
+                updates["avatar_url"] = avatar_url
             current_name = str(existing["name"] or "").strip()
             local = email_address.split("@")[0]
             username = str(existing["username"] or "").strip()
@@ -474,6 +523,7 @@ class GmailClient:
                 token_expiry=temp["token_expiry"],
                 scope=scope,
                 history_id=profile.get("historyId"),
+                avatar_url=avatar_url or None,
             )
         return {
             "id": account_id,
@@ -481,6 +531,39 @@ class GmailClient:
             "reauth": bool(existing),
             "history_id": profile.get("historyId"),
         }
+
+    def ensure_avatar_url(self, account_id: str) -> bool:
+        if account_id in self._avatar_checked:
+            return False
+        self._avatar_checked.add(account_id)
+        account = self.store.get_account(account_id)
+        if not account:
+            return False
+        if "avatar_url" in account.keys() and str(account["avatar_url"] or "").strip():
+            return False
+        scope = str(account["scope"] or "").split()
+        if "profile" not in scope:
+            return False
+        try:
+            token = self.access_token(account_id)
+            request = urllib.request.Request(
+                "https://openidconnect.googleapis.com/v1/userinfo",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": USER_AGENT,
+                },
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            picture = safe_profile_picture(
+                data.get("picture") if isinstance(data, dict) else ""
+            )
+            if picture:
+                self.store.update_account(account_id, avatar_url=picture)
+                return True
+        except Exception:
+            pass
+        return False
 
     def _refresh(self, account_id: str, force: bool = False) -> dict[str, Any]:
         client_id = self.store.get_setting("oauth_client_id")
@@ -723,7 +806,7 @@ class GmailClient:
                     timeout=timeout,
                     _retry=False,
                 )
-            if exc.status == 429 and _retry:
+            if _retry and is_rate_limit_error(exc):
                 time.sleep(2)
                 return self.upload(
                     account_id,
@@ -768,7 +851,7 @@ class GmailClient:
                     timeout=timeout,
                     _retry=False,
                 )
-            if exc.status == 429 and _retry:
+            if _retry and is_rate_limit_error(exc):
                 time.sleep(2)
                 return self.api(
                     account_id,

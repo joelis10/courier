@@ -247,6 +247,9 @@ const state = {
   query: "",
   searchMode: false,
   remoteSearch: false,
+  searchingMore: false,
+  searchWaiting: "",
+  searchRun: 0,
   unreadOnly: false,
   threads: [],
   listLoading: false,
@@ -923,14 +926,34 @@ function avatarColor(color) {
   return mixHex(color, "#000000", 0.28);
 }
 
-function avatarHtml(account, personName, sizeClass = "") {
+function avatarPhotoUrl(account) {
+  const value = String(account?.avatar_url || "").trim();
+  return /^https?:\/\//i.test(value) ? value : "";
+}
+
+function avatarHtml(
+  account,
+  personName,
+  sizeClass = "",
+  allowAccountPhoto = false
+) {
   if (!account) {
-    return `<div class="account-avatar ${sizeClass}">?</div>`;
+    return `<span class="account-avatar ${sizeClass}">?</span>`;
   }
   const { r, g, b } = hexToRgb(avatarColor(account.color));
-  return `<div class="account-avatar ${sizeClass}" style="background-color:rgb(${r}, ${g}, ${b})">${esc(
-    initials(personName, account.email)
-  )}</div>`;
+  const photo = allowAccountPhoto ? avatarPhotoUrl(account) : "";
+  return `<span class="account-avatar ${sizeClass}" style="background-color:rgb(${r}, ${g}, ${b})">
+    <span class="account-avatar-initials">${esc(
+      initials(personName, account.email)
+    )}</span>
+    ${
+      photo
+        ? `<img class="account-avatar-photo" src="${esc(
+            photo
+          )}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" draggable="false">`
+        : ""
+    }
+  </span>`;
 }
 
 function folderById(id) {
@@ -1234,7 +1257,6 @@ function renderSidebar() {
     .map((account) => {
       const active =
         state.accountFilter === account.id && !state.viewId;
-      const color = hexToRgb(avatarColor(account.color));
       const error = state.sync.errors[account.id];
       return `<div class="account-group">
         <div class="account-row-line">
@@ -1243,9 +1265,7 @@ function renderSidebar() {
           }" data-action="account-filter" data-account="${esc(
             account.id
           )}" title="${esc(account.email)}${error ? ` - ${esc(error)}` : ""}">
-            <span class="account-avatar" style="background-color:rgb(${color.r}, ${color.g}, ${color.b})">${esc(
-              (accountLabel(account)[0] || "?").toUpperCase()
-            )}</span>
+            ${avatarHtml(account, accountLabel(account), "", true)}
             <span class="account-name">${esc(accountLabel(account))}</span>
             ${
               account.needs_reauth
@@ -1426,7 +1446,16 @@ function renderList() {
     })
     .join("");
 
-  if (state.loadingMore) {
+  if (state.searchingMore && state.searchMode && state.query) {
+    const searchStatus =
+      state.searchWaiting || "Doing a more thorough search...";
+    list.insertAdjacentHTML(
+      "beforeend",
+      `<div class="list-more-row search-more-row"><span class="spinner" aria-hidden="true"></span><span>${esc(
+        searchStatus
+      )}</span></div>`
+    );
+  } else if (state.loadingMore) {
     list.insertAdjacentHTML(
       "beforeend",
       `<div class="list-more-row"><span class="spinner"></span><span>Loading more mail</span></div>`
@@ -1442,7 +1471,11 @@ function renderList() {
   }
 
   let emptyHtml = "";
-  if (!showLoading && !visibleThreads.length) {
+  if (
+    !showLoading &&
+    !visibleThreads.length &&
+    !(state.searchingMore && state.searchMode && state.query)
+  ) {
     if (state.listError) {
       emptyHtml = `<div>${esc(state.listError)}</div><button class="btn" data-action="retry-list">Retry</button>`;
     } else if (!state.accounts.length) {
@@ -5707,7 +5740,7 @@ function settingsAccountHtml(account) {
     : "";
   return `<div class="settings-account-block">
     <div class="settings-account">
-      ${avatarHtml(account, account.username)}
+      ${avatarHtml(account, account.username || account.name || accountLabel(account), "", true)}
       <div class="settings-account-main">
         <div class="settings-account-email">${esc(account.email)}</div>
         ${stateLine}
@@ -8781,36 +8814,128 @@ async function loadThreads(options = {}) {
   }
 }
 
-async function remoteSearch() {
+const SEARCH_MAX_PAGES = 12;
+const SEARCH_PAGE_DELAY_MS = 1400;
+const SEARCH_QUOTA_WAIT_MS = 3000;
+
+async function runSearchForCurrentQuery() {
   const query = state.query.trim();
   if (query.length < 2) return;
   clearTimeout(state.searchTimer);
+  const run = ++state.searchRun;
+  state.searchingMore = false;
+  state.searchWaiting = "";
+  state.remoteSearch = false;
   clearThreadSelection();
-  const seq = ++state.listSeq;
-  state.listLoading = true;
-  state.searchMode = true;
+  await loadThreads({ quiet: true });
+  if (
+    run !== state.searchRun ||
+    !state.searchMode ||
+    state.query.trim() !== query
+  ) {
+    return;
+  }
+  await startThoroughSearch();
+}
+
+async function startThoroughSearch() {
+  const query = state.query.trim();
+  if (query.length < 2) return;
+  clearTimeout(state.searchTimer);
+  const run = ++state.searchRun;
   state.remoteSearch = true;
+  state.searchingMore = true;
+  state.searchWaiting = "";
   renderList();
-  try {
-    const data = await api("/api/search", {
-      method: "POST",
-      body: { q: query, account: state.accountFilter || "" },
-    });
-    if (seq !== state.listSeq) return;
-    state.threads = data.threads || [];
+  let pageTokens = null;
+  let pages = 0;
+  let quotaRetries = 0;
+  const errors = [];
+  const wait = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  while (
+    run === state.searchRun &&
+    state.searchMode &&
+    state.query.trim() === query &&
+    pages < SEARCH_MAX_PAGES
+  ) {
+    const body = { q: query, account: state.accountFilter || "" };
+    if (pageTokens) body.page_tokens = pageTokens;
+    let data;
+    try {
+      data = await api("/api/search", { method: "POST", body });
+    } catch (error) {
+      if (run === state.searchRun) {
+        toast(error.message || "Search failed.", true, 6000);
+      }
+      break;
+    }
+    if (run !== state.searchRun) return;
+    if (!state.searchMode || state.query.trim() !== query) {
+      state.searchingMore = false;
+      state.searchWaiting = "";
+      state.remoteSearch = false;
+      return;
+    }
+    const byKey = new Map(
+      state.threads.map((thread) => [thread.key, thread])
+    );
+    for (const thread of data.threads || []) {
+      if (thread && thread.key) byKey.set(thread.key, thread);
+    }
+    state.threads = Array.from(byKey.values()).sort(
+      (a, b) => (Number(b.last_date) || 0) - (Number(a.last_date) || 0)
+    );
     state.listError = "";
-    if (data.errors && data.errors.length) {
-      toast(data.errors[0], true, 6000);
+    for (const message of data.errors || []) {
+      if (message && !errors.includes(message)) errors.push(message);
     }
-  } catch (error) {
-    if (seq !== state.listSeq) return;
-    state.threads = [];
-    state.listError = error.message || "Search failed.";
-  } finally {
-    if (seq === state.listSeq) {
-      state.listLoading = false;
+    if (data.quota_limited && quotaRetries < 2) {
+      quotaRetries += 1;
+      state.searchWaiting = "Waiting a moment to keep Google happy...";
       renderList();
+      await wait(SEARCH_QUOTA_WAIT_MS * quotaRetries);
+      if (
+        run !== state.searchRun ||
+        !state.searchMode ||
+        state.query.trim() !== query
+      ) {
+        if (run === state.searchRun) state.searchWaiting = "";
+        return;
+      }
+      state.searchWaiting = "";
+      continue;
     }
+    pages += 1;
+    const tokens =
+      data.page_tokens && typeof data.page_tokens === "object"
+        ? data.page_tokens
+        : {};
+    if (data.has_more && Object.keys(tokens).length) {
+      pageTokens = tokens;
+      state.searchWaiting = "Waiting a moment to keep Google happy...";
+      renderList();
+      await wait(SEARCH_PAGE_DELAY_MS);
+      if (
+        run !== state.searchRun ||
+        !state.searchMode ||
+        state.query.trim() !== query
+      ) {
+        if (run === state.searchRun) state.searchWaiting = "";
+        return;
+      }
+      state.searchWaiting = "";
+      renderList();
+    } else {
+      break;
+    }
+  }
+  if (run === state.searchRun) {
+    state.searchingMore = false;
+    state.searchWaiting = "";
+    state.remoteSearch = false;
+    renderList();
+    if (errors.length) toast(errors[0], true, 6000);
   }
 }
 
@@ -11488,6 +11613,9 @@ function handleSearchInput() {
       state.query = "";
       state.searchMode = false;
       state.remoteSearch = false;
+      state.searchingMore = false;
+      state.searchWaiting = "";
+      state.searchRun += 1;
       clearTimeout(state.searchTimer);
       loadThreads();
     }
@@ -11497,11 +11625,22 @@ function handleSearchInput() {
   state.query = value;
   state.searchMode = true;
   state.labelName = null;
+  state.searchRun += 1;
+  state.remoteSearch = false;
+  const wasSearchingMore = state.searchingMore;
+  state.searchingMore = false;
+  state.searchWaiting = "";
   renderSidebar();
+  if (wasSearchingMore) renderList();
   clearTimeout(state.searchTimer);
-  state.searchTimer = setTimeout(() => {
-    state.remoteSearch = false;
+  const query = value.trim();
+  if (query.length < 2) {
     loadThreads({ quiet: true });
+    return;
+  }
+  state.searchTimer = setTimeout(() => {
+    if (!state.searchMode || state.query.trim() !== query) return;
+    void runSearchForCurrentQuery();
   }, 260);
 }
 
@@ -11512,6 +11651,9 @@ function clearSearch(load = true) {
   state.query = "";
   state.searchMode = false;
   state.remoteSearch = false;
+  state.searchingMore = false;
+  state.searchWaiting = "";
+  state.searchRun += 1;
   clearTimeout(state.searchTimer);
   if (load) loadThreads();
   renderSidebar();
@@ -13538,6 +13680,34 @@ async function nativeWindowAction(action) {
 }
 
 function bindEvents() {
+  document.addEventListener(
+    "load",
+    (event) => {
+      const img = event.target;
+      if (
+        img instanceof HTMLImageElement &&
+        img.classList.contains("account-avatar-photo")
+      ) {
+        img.closest(".account-avatar")?.classList.add("has-photo");
+      }
+    },
+    true
+  );
+  document.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (
+        img instanceof HTMLImageElement &&
+        img.classList.contains("account-avatar-photo")
+      ) {
+        const avatar = img.closest(".account-avatar");
+        avatar?.classList.remove("has-photo");
+        img.remove();
+      }
+    },
+    true
+  );
 
   let nativeTitlebarClick = null;
   document.addEventListener(
@@ -14145,7 +14315,9 @@ function bindEvents() {
 
   $("#search-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (state.query.trim().length >= 2) remoteSearch();
+    if (state.query.trim().length >= 2) {
+      void runSearchForCurrentQuery();
+    }
   });
   $("#search-input").addEventListener("input", handleSearchInput);
   $("#search-input").addEventListener("keydown", (event) => {
